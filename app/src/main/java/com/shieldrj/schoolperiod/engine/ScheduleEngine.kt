@@ -58,6 +58,10 @@ object ScheduleEngine {
         }
     }
 
+    /** Resolves the schedule type for a real date, so a school break counts as days off. */
+    fun getScheduleType(date: LocalDate): ScheduleType =
+        if (SchoolBreaks.isOnBreak(date)) ScheduleType.WEEKEND else getScheduleType(date.dayOfWeek)
+
     /**
      * Returns the list of periods for the given schedule type.
      */
@@ -134,6 +138,10 @@ object ScheduleEngine {
         return PeriodStatus.AfterSchool(lastPeriod.endTime)
     }
 
+    /** Current period status for a real date, so a school break counts as days off. */
+    fun getStatus(date: LocalDate, time: LocalTime): PeriodStatus =
+        if (SchoolBreaks.isOnBreak(date)) PeriodStatus.Weekend else getStatus(date.dayOfWeek, time)
+
     /**
      * The next instant at which [getStatus] would return something different: the end of the
      * current period, the start of the next one, or — once the school day is over — the first
@@ -143,12 +151,12 @@ object ScheduleEngine {
      * the platform's throttled update period to come around.
      */
     fun nextStatusChange(date: LocalDate, time: LocalTime): LocalDateTime {
-        getStatus(date.dayOfWeek, time).windowEnd?.let { return LocalDateTime.of(date, it) }
+        getStatus(date, time).windowEnd?.let { return LocalDateTime.of(date, it) }
 
-        // After dismissal or on a weekend: wake up for the first bell of the next school day.
+        // After dismissal, on a weekend or on a break: the first bell of the next school day.
         var day = date.plusDays(1)
-        repeat(DAYS_IN_WEEK) {
-            val periods = getSchedule(getScheduleType(day.dayOfWeek))
+        repeat(MAX_DAYS_AHEAD) {
+            val periods = getSchedule(getScheduleType(day))
             if (periods.isNotEmpty()) {
                 return LocalDateTime.of(day, periods.first().startTime)
             }
@@ -164,8 +172,9 @@ object ScheduleEngine {
         date: LocalDate = LocalDate.now(),
         time: LocalTime = LocalTime.now()
     ): PeriodStatus {
-        return getStatus(date.dayOfWeek, time)
+        return getStatus(date, time)
     }
 
-    private const val DAYS_IN_WEEK = 7
+    /** Far enough ahead to see past any break, summer included. */
+    private const val MAX_DAYS_AHEAD = 120
 }

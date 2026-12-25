@@ -1,0 +1,10 @@
+# Copy this file to local.properties (git-ignored) and fill in your machine-local values.
+sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
+
+# Optional: AirGradient Cloud Public API token for after-hours home air quality readings.
+# Find it at https://app.airgradient.com/settings/place -> Connectivity -> API Token.
+airgradient.token=
+
+# Optional: monitor serial number if your AirGradient account has multiple locations.
+# Leave blank to automatically use your first indoor monitor.
+airgradient.serialno=
