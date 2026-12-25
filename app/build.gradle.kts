@@ -1,5 +1,6 @@
 // Must be a top-level import: inside the script, "java.util..." resolves against Gradle's own
 // `java` extension instead of the JDK package, and fails with "Unresolved reference: util".
+import java.util.Properties
 import java.util.concurrent.TimeUnit
 
 plugins {
@@ -45,6 +46,20 @@ val gitCommitCount: Int? = gitOutput("rev-list", "--count", "HEAD").toIntOrNull(
 val gitShortSha: String = gitOutput("rev-parse", "--short", "HEAD")
 val gitDirtyMarker: String = if (gitOutput("status", "--porcelain").isNotEmpty()) "+dirty" else ""
 
+// Optional private credentials live in git-ignored local.properties so they never enter git.
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+fun quotedBuildConfigString(value: String): String {
+    val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
+}
+val airGradientToken: String = localProps.getProperty("airgradient.token", "").trim()
+val airGradientSerialNo: String = localProps.getProperty("airgradient.serialno", "").trim()
+
 android {
     namespace = "com.shieldrj.schoolperiod"
     compileSdk = 35
@@ -62,6 +77,9 @@ android {
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "AIRGRADIENT_API_TOKEN", quotedBuildConfigString(airGradientToken))
+        buildConfigField("String", "AIRGRADIENT_SERIAL_NO", quotedBuildConfigString(airGradientSerialNo))
     }
 
     buildTypes {

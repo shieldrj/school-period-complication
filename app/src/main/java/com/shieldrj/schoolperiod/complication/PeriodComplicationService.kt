@@ -20,6 +20,9 @@ import androidx.wear.watchface.complications.data.TimeDifferenceComplicationText
 import androidx.wear.watchface.complications.data.TimeDifferenceStyle
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
+import com.shieldrj.schoolperiod.airquality.AirQualityReading
+import com.shieldrj.schoolperiod.airquality.AirQualityRepository
+import com.shieldrj.schoolperiod.airquality.AirQualitySchedule
 import com.shieldrj.schoolperiod.engine.ScheduleEngine
 import com.shieldrj.schoolperiod.model.PeriodStatus
 import com.shieldrj.schoolperiod.ui.MainActivity
@@ -56,17 +59,29 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
         val now = ZonedDateTime.now(zone)
         val date = now.toLocalDate()
         val time = now.toLocalTime()
-        val status = ScheduleEngine.getStatus(date.dayOfWeek, time)
+        val nowEpochMillis = now.toInstant().toEpochMilli()
 
-        // Come back exactly on the next bell; until then the data below stays correct on its own.
+        val schoolNextChange = ScheduleEngine.nextStatusChange(date, time)
+        val nextRefresh = AirQualitySchedule.nextComplicationRefresh(date, time, schoolNextChange)
         ComplicationRefreshScheduler.scheduleUpdateAt(
             this,
-            ScheduleEngine.nextStatusChange(date, time).atZone(zone).toInstant()
+            nextRefresh.atZone(zone).toInstant()
         )
+
+        val copy = if (AirQualitySchedule.isAirQualityActive(date, time)) {
+            val reading = AirQualityRepository.getLatest(
+                context = this,
+                nowEpochMillis = nowEpochMillis
+            )
+            airQualityCopy(reading, nowEpochMillis)
+        } else {
+            val status = ScheduleEngine.getStatus(date, time)
+            liveCopy(status, date, zone)
+        }
 
         return createComplicationData(
             request.complicationType,
-            liveCopy(status, date, zone),
+            copy,
             createTapIntent()
         )
     }
@@ -91,6 +106,7 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
         val label: ComplicationText,
         val value: ComplicationText,
         val description: ComplicationText,
+        val longText: ComplicationText = description,
         val progress: ProgressWindow?,
         val fallbackFraction: Float
     )
@@ -134,6 +150,44 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
         fallbackFraction = status.progressFraction
     )
 
+    /** After-hours & weekend copy showing calibrated home PM2.5 from AirGradient. */
+    private fun airQualityCopy(reading: AirQualityReading?, nowEpochMillis: Long): Copy {
+        if (reading == null || !reading.isFreshEnoughForComplication(nowEpochMillis)) {
+            val unavailable = if (AirQualityRepository.isConfigured()) {
+                "Home air quality unavailable"
+            } else {
+                "AirGradient API token not configured"
+            }
+            return Copy(
+                label = plainText("PM2.5"),
+                value = plainText("--"),
+                description = plainText(unavailable),
+                longText = plainText("PM2.5 --"),
+                progress = null,
+                fallbackFraction = 0f
+            )
+        }
+
+        val pm = reading.formattedPm25()
+        val longStr = if (reading.co2Ppm != null) {
+            "$pm µg/m³ · ${reading.co2Ppm} ppm"
+        } else {
+            "$pm µg/m³"
+        }
+        val desc = buildString {
+            append("Home PM2.5 $pm micrograms per cubic meter")
+            reading.co2Ppm?.let { append(", CO2 $it ppm") }
+        }
+        return Copy(
+            label = plainText("PM2.5"),
+            value = plainText(pm),
+            description = plainText(desc),
+            longText = plainText(longStr),
+            progress = null,
+            fallbackFraction = reading.pm25ProgressFraction
+        )
+    }
+
     private fun createComplicationData(
         type: ComplicationType,
         copy: Copy,
@@ -160,7 +214,7 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
 
             ComplicationType.LONG_TEXT -> {
                 LongTextComplicationData.Builder(
-                    text = copy.description,
+                    text = copy.longText,
                     contentDescription = copy.description
                 )
                     .setTitle(copy.label)

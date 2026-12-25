@@ -5,6 +5,8 @@
 
     <!-- Alarms are cleared by a reboot; re-arm the complication refresh chain on boot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Used after 5:30 PM on weekdays and on weekends to fetch home AirGradient readings. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

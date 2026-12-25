@@ -46,9 +46,14 @@ automatically** — this repo has no CI, so those tests only run when someone re
 
 - **`engine/ScheduleEngine.kt`** — the schedule tables and the "what period is it" logic. Pure
   Kotlin, no Android imports, which is why it is the part that can be tested. Keep it that way.
+- **`engine/SchoolBreaks.kt`** — the dates with no student bells, from the PUSD 2026-27 calendar.
+  It runs out on July 31, 2027: add the 2027-28 calendar before then. Until a day off is listed,
+  the watch counts down bells on it.
+- **`airquality/`** — after-hours (weekdays 5:30 PM–6:00 AM + weekends + school breaks) AirGradient Cloud API
+  client, pure-Kotlin schedule/parser/models, and direct-boot-safe cache.
 - **`model/ScheduleModels.kt`** — `BellPeriod`, `ScheduleType`, `PeriodStatus`.
 - **`complication/`** — the Wear OS data source and its refresh alarm.
-- **`ui/MainActivity.kt`** — Compose Material3 full-day viewer.
+- **`ui/MainActivity.kt`** — Compose Material3 full-day viewer and after-hours Home Air Quality view.
 
 ## THE SCHEDULE HERE IS A COPY, AND IT IS CURRENTLY WRONG
 
@@ -96,11 +101,10 @@ missing schedule variants means adding to `ScheduleType`, which currently knows 
    close to the bell and the countdown keeps ticking regardless. Never assume the exact path.
 
 5. **The complication path must stay direct-boot-safe.** The service and its receiver are
-   `directBootAware`, so they can run before the watch is unlocked. That is only legal while
-   nothing on that path reads app storage — the schedule is a compiled-in table and there is no
-   `SharedPreferences`, `DataStore` or database anywhere in this app. If one is ever added, it
-   must not be read from the complication or the receiver unless it is moved to device-protected
-   storage (`createDeviceProtectedStorageContext()`).
+   `directBootAware`, so they can run before the watch is unlocked. The bell schedule is a
+   compiled-in table, and the AirGradient reading cache (`AirQualityCache`) uses
+   `createDeviceProtectedStorageContext()` so reading it before unlock stays legal. Never add
+   credential-encrypted storage reads on the complication or receiver path.
 
    **This did not fix the blank slot at startup, and do not expect it to.** That was the reason
    it was added, and the reason was wrong. See the next rule.
@@ -131,6 +135,6 @@ missing schedule variants means adding to `ScheduleType`, which currently knows 
    `RateLimitedEvaluator`, `ComplicationDataSendingController`, `screen_toggled` and
    `WearableKeyguard.*WINDOW_UNLOCKED`. Field contents are `REDACTED`; timings are not.
 
-7. **`local.properties` stays out of git** — it is gitignored, and it holds the local SDK path.
-
-6. **`local.properties` stays out of git** — it is gitignored, and it holds the local SDK path.
+7. **`local.properties` stays out of git** — it is gitignored, and holds the local SDK path
+   plus the private `airgradient.token` (and optional `airgradient.serialno`). See
+   `local.properties.example`.
