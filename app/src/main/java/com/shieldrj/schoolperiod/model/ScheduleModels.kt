@@ -11,7 +11,9 @@ data class BellPeriod(
     val shortName: String,
     val startTime: LocalTime,
     val endTime: LocalTime,
-    val isInstructional: Boolean = true
+    val isInstructional: Boolean = true,
+    /** The blocks around the school day: before the first bell, and after school. */
+    val isEdge: Boolean = false
 ) {
     val durationMinutes: Long
         get() = ChronoUnit.MINUTES.between(startTime, endTime)
@@ -61,6 +63,10 @@ sealed class PeriodStatus {
      * needs to be rebuilt. Null when no change is pending today.
      */
     abstract val windowEnd: LocalTime?
+
+    /** What the countdown runs to. The same as [windowEnd], except before school. */
+    open val countdownTo: LocalTime?
+        get() = windowEnd
 
     data class Active(
         val period: BellPeriod,
@@ -136,24 +142,31 @@ sealed class PeriodStatus {
             get() = nextPeriod.startTime
     }
 
+    /**
+     * Before the 8:00 start. [firstPeriod] is the block that ends with the first bell, so the
+     * countdown runs to its end and does not jump when that block begins.
+     */
     data class BeforeSchool(
         val firstPeriod: BellPeriod,
-        val secondsUntilStart: Long
+        val secondsUntilBell: Long
     ) : PeriodStatus() {
-        val minutesUntilStart: Long
-            get() = ceilMinutes(secondsUntilStart)
+        val firstBell: LocalTime
+            get() = firstPeriod.endTime
+
+        override val countdownTo: LocalTime
+            get() = firstBell
 
         override val complicationPrimaryText: String
-            get() = "Off"
+            get() = "Bell"
 
         override val complicationSecondaryText: String
-            get() = firstPeriod.shortName
+            get() = "${ceilMinutes(secondsUntilBell)}m"
 
         override val complicationShortTitle: String
-            get() = "Off"
+            get() = "Bell"
 
         override val fullDescription: String
-            get() = "Starts at ${firstPeriod.startTime} (${firstPeriod.name})"
+            get() = "First bell at $firstBell"
 
         override val progressFraction: Float
             get() = 0f
@@ -179,7 +192,7 @@ sealed class PeriodStatus {
             get() = "Out"
 
         override val fullDescription: String
-            get() = "School dismissed at $dismissalTime"
+            get() = "Day done at $dismissalTime"
 
         override val progressFraction: Float
             get() = 1f

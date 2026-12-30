@@ -55,11 +55,19 @@ class AirQualityTest {
             AirQualitySchedule.nextComplicationRefresh(monday, LocalTime.of(9, 0), midPeriodSchool)
         )
 
-        // After school dismissal (4:00 PM): wakes right at 5:30 PM to switch to PM2.5.
-        val afterSchoolNext = ScheduleEngine.nextStatusChange(monday, LocalTime.of(16, 0))
+        // After school (4:00 PM): the day ends at 4:30 PM.
+        assertEquals(
+            LocalDateTime.of(monday, LocalTime.of(16, 30)),
+            AirQualitySchedule.nextComplicationRefresh(
+                monday, LocalTime.of(16, 0), ScheduleEngine.nextStatusChange(monday, LocalTime.of(16, 0))
+            )
+        )
+
+        // Day done (4:45 PM): wakes right at 5:30 PM to switch to PM2.5.
+        val afterSchoolNext = ScheduleEngine.nextStatusChange(monday, LocalTime.of(16, 45))
         assertEquals(
             LocalDateTime.of(monday, LocalTime.of(17, 30)),
-            AirQualitySchedule.nextComplicationRefresh(monday, LocalTime.of(16, 0), afterSchoolNext)
+            AirQualitySchedule.nextComplicationRefresh(monday, LocalTime.of(16, 45), afterSchoolNext)
         )
 
         // Evening air quality mode (5:30 PM): polls every 15 minutes.

@@ -9,7 +9,10 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
+import com.shieldrj.schoolperiod.airquality.AirQualitySchedule
+import com.shieldrj.schoolperiod.engine.ScheduleEngine
 import java.time.Instant
+import java.time.ZonedDateTime
 
 /**
  * Wakes the complication up exactly when the bell rings.
@@ -60,17 +63,26 @@ internal object ComplicationRefreshScheduler {
         }
     }
 
-    /** Asks the platform to re-request data from [PeriodComplicationService]. */
+    /** Wakes at the next bell, or the next air reading. Every data source calls this. */
+    fun scheduleNextRefresh(context: Context, now: ZonedDateTime) {
+        val date = now.toLocalDate()
+        val time = now.toLocalTime()
+        val nextBell = ScheduleEngine.nextStatusChange(date, time)
+        val next = AirQualitySchedule.nextComplicationRefresh(date, time, nextBell)
+        scheduleUpdateAt(context, next.atZone(now.zone).toInstant())
+    }
+
+    /** Asks the platform to re-request data from every source this app publishes. */
     fun requestUpdateNow(context: Context) {
-        ComplicationDataSourceUpdateRequester
-            .create(
-                context = context,
-                complicationDataSourceComponent = ComponentName(
-                    context,
-                    PeriodComplicationService::class.java
-                )
-            )
-            .requestUpdateAll()
+        listOf(
+            PeriodComplicationService::class.java,
+            SchoolDayService::class.java,
+            SchoolSkyService::class.java
+        ).forEach { source ->
+            ComplicationDataSourceUpdateRequester
+                .create(context, ComponentName(context, source))
+                .requestUpdateAll()
+        }
     }
 
     private fun refreshPendingIntent(context: Context): PendingIntent {

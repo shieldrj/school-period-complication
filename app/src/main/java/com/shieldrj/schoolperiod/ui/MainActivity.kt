@@ -693,7 +693,7 @@ fun StatusHeroCard(status: PeriodStatus) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Starts ${status.firstPeriod.startTime} (${status.firstPeriod.shortName})",
+                        text = "First bell ${status.firstBell.format(timeFormatter)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -701,13 +701,13 @@ fun StatusHeroCard(status: PeriodStatus) {
 
                 is PeriodStatus.AfterSchool -> {
                     Text(
-                        text = "School Dismissed",
+                        text = "Day Done",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "Ended at ${status.dismissalTime}",
+                        text = "Ended at ${status.dismissalTime.format(timeFormatter)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -45,7 +45,7 @@ class SchoolBreaksTest {
             AirQualitySchedule.nextSchoolModeStart(firstDayOff, midMorning)
         )
         assertEquals(
-            LocalDateTime.of(backToWork, LocalTime.of(7, 30)),
+            LocalDateTime.of(backToWork, LocalTime.of(8, 0)),
             ScheduleEngine.nextStatusChange(firstDayOff, midMorning)
         )
     }

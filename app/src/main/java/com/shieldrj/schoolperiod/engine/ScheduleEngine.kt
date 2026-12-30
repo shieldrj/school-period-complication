@@ -11,11 +11,16 @@ import java.time.temporal.ChronoUnit
 
 object ScheduleEngine {
 
+    // Robert's workday, not every bell the school rings: he starts at 8:00 and leaves at 4:30, so
+    // Period 0 and Period 7 are left out on purpose (he asked for this on 2026-12-29). The first
+    // bell tells students to head to class, five minutes before Period 1. The first block of each
+    // list ends with that bell.
+
     /**
      * Regular Monday - Thursday Schedule.
      */
     val regularSchedule: List<BellPeriod> = listOf(
-        BellPeriod("Period 0", "P0", LocalTime.of(7, 30), LocalTime.of(8, 25)),
+        BellPeriod("Before School", "Bell", LocalTime.of(8, 0), LocalTime.of(8, 25), isInstructional = false, isEdge = true),
         BellPeriod("Period 1", "P1", LocalTime.of(8, 30), LocalTime.of(9, 25)),
         BellPeriod("Period 2", "P2", LocalTime.of(9, 30), LocalTime.of(10, 25)),
         BellPeriod("Nutrition Break", "Ntr", LocalTime.of(10, 25), LocalTime.of(10, 35), isInstructional = false),
@@ -24,15 +29,15 @@ object ScheduleEngine {
         BellPeriod("Advisory", "Adv", LocalTime.of(12, 35), LocalTime.of(13, 0), isInstructional = false),
         BellPeriod("Lunch", "Lunch", LocalTime.of(13, 0), LocalTime.of(13, 30), isInstructional = false),
         BellPeriod("Period 5", "P5", LocalTime.of(13, 35), LocalTime.of(14, 30)),
-        BellPeriod("Period 6", "P6", LocalTime.of(14, 35), LocalTime.of(15, 30))
+        BellPeriod("Period 6", "P6", LocalTime.of(14, 35), LocalTime.of(15, 30)),
+        BellPeriod("After School", "After", LocalTime.of(15, 30), LocalTime.of(16, 30), isInstructional = false, isEdge = true)
     )
 
     /**
      * Friday Collaboration & 48-minute class schedule (Dismissal at 2:53 PM).
      */
     val fridaySchedule: List<BellPeriod> = listOf(
-        BellPeriod("Period 0", "P0", LocalTime.of(7, 6), LocalTime.of(7, 54)),
-        BellPeriod("Teacher Collaboration", "Collab", LocalTime.of(8, 0), LocalTime.of(8, 55), isInstructional = false),
+        BellPeriod("Teacher Collaboration", "Collab", LocalTime.of(8, 0), LocalTime.of(8, 55), isInstructional = false, isEdge = true),
         BellPeriod("Period 1", "P1", LocalTime.of(9, 0), LocalTime.of(9, 48)),
         BellPeriod("Period 2", "P2", LocalTime.of(9, 53), LocalTime.of(10, 41)),
         BellPeriod("Nutrition Break", "Ntr", LocalTime.of(10, 41), LocalTime.of(10, 51), isInstructional = false),
@@ -40,7 +45,8 @@ object ScheduleEngine {
         BellPeriod("Period 4", "P4", LocalTime.of(11, 49), LocalTime.of(12, 37)),
         BellPeriod("Lunch", "Lunch", LocalTime.of(12, 37), LocalTime.of(13, 7), isInstructional = false),
         BellPeriod("Period 5", "P5", LocalTime.of(13, 12), LocalTime.of(14, 0)),
-        BellPeriod("Period 6", "P6", LocalTime.of(14, 5), LocalTime.of(14, 53))
+        BellPeriod("Period 6", "P6", LocalTime.of(14, 5), LocalTime.of(14, 53)),
+        BellPeriod("After School", "After", LocalTime.of(14, 53), LocalTime.of(16, 30), isInstructional = false, isEdge = true)
     )
 
     /**
@@ -94,8 +100,8 @@ object ScheduleEngine {
         val lastPeriod = periods.last()
 
         if (time.isBefore(firstPeriod.startTime)) {
-            val secondsUntilStart = ChronoUnit.SECONDS.between(time, firstPeriod.startTime)
-            return PeriodStatus.BeforeSchool(firstPeriod, secondsUntilStart)
+            val secondsUntilBell = ChronoUnit.SECONDS.between(time, firstPeriod.endTime)
+            return PeriodStatus.BeforeSchool(firstPeriod, secondsUntilBell)
         }
 
         if (time == lastPeriod.endTime || time.isAfter(lastPeriod.endTime)) {
