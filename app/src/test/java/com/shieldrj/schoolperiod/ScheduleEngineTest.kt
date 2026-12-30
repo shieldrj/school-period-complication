@@ -31,13 +31,14 @@ class ScheduleEngineTest {
         // 7:00 AM - Before School
         val before = ScheduleEngine.getStatus(monday, LocalTime.of(7, 0))
         assertTrue(before is PeriodStatus.BeforeSchool)
-        assertEquals("P0", (before as PeriodStatus.BeforeSchool).firstPeriod.shortName)
+        assertEquals(LocalTime.of(8, 25), (before as PeriodStatus.BeforeSchool).firstBell)
+        assertEquals(LocalTime.of(8, 25), before.countdownTo)
 
-        // 7:35 AM - Period 0
-        val p0 = ScheduleEngine.getStatus(monday, LocalTime.of(7, 35))
-        assertTrue(p0 is PeriodStatus.Active)
-        assertEquals("P0", (p0 as PeriodStatus.Active).period.shortName)
-        assertEquals(50L, p0.minutesRemaining)
+        // 8:10 AM - Before school, counting down to the first bell at 8:25
+        val hangout = ScheduleEngine.getStatus(monday, LocalTime.of(8, 10))
+        assertTrue(hangout is PeriodStatus.Active)
+        assertEquals("Bell", (hangout as PeriodStatus.Active).period.shortName)
+        assertEquals(15L, hangout.minutesRemaining)
 
         // 8:27 AM - Passing to Period 1
         val passToP1 = ScheduleEngine.getStatus(monday, LocalTime.of(8, 27))
@@ -110,20 +111,25 @@ class ScheduleEngineTest {
         assertEquals("P6", (p6 as PeriodStatus.Active).period.shortName)
         assertEquals(30L, p6.minutesRemaining)
 
-        // 3:30 PM - School Dismissal
-        val after = ScheduleEngine.getStatus(monday, LocalTime.of(15, 30))
-        assertTrue(after is PeriodStatus.AfterSchool)
-        assertEquals(LocalTime.of(15, 30), (after as PeriodStatus.AfterSchool).dismissalTime)
+        // 3:30 PM - After school, until 4:30
+        val afterSchool = ScheduleEngine.getStatus(monday, LocalTime.of(15, 30))
+        assertTrue(afterSchool is PeriodStatus.Active)
+        assertEquals("After", (afterSchool as PeriodStatus.Active).period.shortName)
+        assertEquals(60L, afterSchool.minutesRemaining)
+
+        // 4:30 PM - Day done
+        val done = ScheduleEngine.getStatus(monday, LocalTime.of(16, 30))
+        assertTrue(done is PeriodStatus.AfterSchool)
+        assertEquals(LocalTime.of(16, 30), (done as PeriodStatus.AfterSchool).dismissalTime)
     }
 
     @Test
     fun testFridayScheduleProgression() {
         val friday = DayOfWeek.FRIDAY
 
-        // 7:15 AM - Period 0
-        val p0 = ScheduleEngine.getStatus(friday, LocalTime.of(7, 15))
-        assertTrue(p0 is PeriodStatus.Active)
-        assertEquals("P0", (p0 as PeriodStatus.Active).period.shortName)
+        // 7:15 AM - Before school. The Friday first bell is 8:55.
+        val before = ScheduleEngine.getStatus(friday, LocalTime.of(7, 15))
+        assertEquals(LocalTime.of(8, 55), (before as PeriodStatus.BeforeSchool).firstBell)
 
         // 8:20 AM - Teacher Collaboration
         val collab = ScheduleEngine.getStatus(friday, LocalTime.of(8, 20))
@@ -190,10 +196,11 @@ class ScheduleEngineTest {
         assertEquals("P6", (p6 as PeriodStatus.Active).period.shortName)
         assertEquals(43L, p6.minutesRemaining)
 
-        // 2:53 PM - Dismissal on Friday!
+        // 2:53 PM - Dismissal on Friday! After school runs until 4:30.
         val after = ScheduleEngine.getStatus(friday, LocalTime.of(14, 53))
-        assertTrue(after is PeriodStatus.AfterSchool)
-        assertEquals(LocalTime.of(14, 53), (after as PeriodStatus.AfterSchool).dismissalTime)
+        assertTrue(after is PeriodStatus.Active)
+        assertEquals("After", (after as PeriodStatus.Active).period.shortName)
+        assertEquals(97L, after.minutesRemaining)
     }
 
     @Test
@@ -228,16 +235,20 @@ class ScheduleEngineTest {
             ScheduleEngine.nextStatusChange(monday, LocalTime.of(9, 27))
         )
 
-        // Before school: the first bell.
+        // Before school: the start of the day.
         assertEquals(
-            LocalDateTime.of(monday, LocalTime.of(7, 30)),
+            LocalDateTime.of(monday, LocalTime.of(8, 0)),
             ScheduleEngine.nextStatusChange(monday, LocalTime.of(6, 0))
         )
 
-        // After dismissal: the first bell of the next school day.
+        // After school: 4:30, then the start of the next school day.
         assertEquals(
-            LocalDateTime.of(monday.plusDays(1), LocalTime.of(7, 30)),
+            LocalDateTime.of(monday, LocalTime.of(16, 30)),
             ScheduleEngine.nextStatusChange(monday, LocalTime.of(16, 0))
+        )
+        assertEquals(
+            LocalDateTime.of(monday.plusDays(1), LocalTime.of(8, 0)),
+            ScheduleEngine.nextStatusChange(monday, LocalTime.of(16, 45))
         )
     }
 
@@ -246,15 +257,15 @@ class ScheduleEngineTest {
         val friday = LocalDate.of(2026, 9, 4)
         assertEquals(DayOfWeek.FRIDAY, friday.dayOfWeek)
 
-        // Friday dismisses at 2:53 PM; the next bell is Monday's Period 0 at 7:30 AM.
+        // The Friday ends at 4:30 PM; the next change is Monday at 8:00 AM.
         assertEquals(
-            LocalDateTime.of(friday.plusDays(3), LocalTime.of(7, 30)),
-            ScheduleEngine.nextStatusChange(friday, LocalTime.of(15, 0))
+            LocalDateTime.of(friday.plusDays(3), LocalTime.of(8, 0)),
+            ScheduleEngine.nextStatusChange(friday, LocalTime.of(16, 30))
         )
 
         val saturday = friday.plusDays(1)
         assertEquals(
-            LocalDateTime.of(friday.plusDays(3), LocalTime.of(7, 30)),
+            LocalDateTime.of(friday.plusDays(3), LocalTime.of(8, 0)),
             ScheduleEngine.nextStatusChange(saturday, LocalTime.of(12, 0))
         )
     }
@@ -272,6 +283,18 @@ class ScheduleEngineTest {
 
         val weekend = ScheduleEngine.getStatus(DayOfWeek.SATURDAY, LocalTime.of(12, 0))
         assertEquals(null, weekend.windowEnd)
+    }
+
+    /** Robert starts at 8:00 and leaves at 4:30, and has no Period 0 or Period 7. */
+    @Test
+    fun testTheDayIsRobertsWorkday() {
+        for (day in listOf(ScheduleEngine.regularSchedule, ScheduleEngine.fridaySchedule)) {
+            assertEquals(LocalTime.of(8, 0), day.first().startTime)
+            assertEquals(LocalTime.of(16, 30), day.last().endTime)
+            assertEquals((1..6).map { "P$it" }, day.filter { it.isInstructional }.map { it.shortName })
+            // The first bell rings five minutes before Period 1.
+            assertEquals(day[1].startTime.minusMinutes(5), day.first().endTime)
+        }
     }
 
     @Test

@@ -2,5 +2,7 @@
 <resources>
     <string name="app_name">School Periods</string>
     <string name="complication_label">Current School Period</string>
+    <string name="day_label">School Day Map</string>
+    <string name="sky_label">School Day Sky</string>
 </resources>
 

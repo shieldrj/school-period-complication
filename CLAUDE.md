@@ -39,8 +39,8 @@ Only Robert can fix a lost pairing: he taps *Settings → Developer options → 
 → Pair new device* and reads out the 6-digit code, which exists nowhere but the watch screen.
 Then `adb pair <ip>:<port> <code>`.
 
-`ScheduleEngineTest.kt` (286 lines) covers the engine and passes. **Nothing runs it
-automatically** — this repo has no CI, so those tests only run when someone remembers.
+The tests cover the schedule, the day line, the breaks and the air reading, and they pass. **Nothing runs it
+automatically** — this repo has no CI, so they only run in `deploy.ps1` or by hand.
 
 ## Architecture
 
@@ -52,28 +52,29 @@ automatically** — this repo has no CI, so those tests only run when someone re
 - **`airquality/`** — after-hours (weekdays 5:30 PM–6:00 AM + weekends + school breaks) AirGradient Cloud API
   client, pure-Kotlin schedule/parser/models, and direct-boot-safe cache.
 - **`model/ScheduleModels.kt`** — `BellPeriod`, `ScheduleType`, `PeriodStatus`.
-- **`complication/`** — the Wear OS data source and its refresh alarm.
+- **`engine/SchoolDay.kt`** — the day as a list of stops, and where "now" is among them. Pure Kotlin.
+- **`complication/`** — the Wear OS data sources and their refresh alarm. `PeriodComplicationService`
+  fills one ordinary slot. `SchoolDayService` and `SchoolSkyService` feed the Foothills and Next Stop
+  faces in `fremont-wellness-watchface`, pictures included (`SchoolDayArt.kt`). The size and place
+  of those pictures are fixed in both repos: change both or neither.
 - **`ui/MainActivity.kt`** — Compose Material3 full-day viewer and after-hours Home Air Quality view.
 
-## THE SCHEDULE HERE IS A COPY, AND IT IS CURRENTLY WRONG
+## THE SCHEDULE HERE IS A COPY, AND SHORT DAYS ARE MISSING
 
 **Source of truth: the "Bell Schedule" tab of the Wellness Center spreadsheet**, read by
 `wellness-center-test/apps-script-sheet/Code.js` (`getSheetByName("Bell Schedule")`). That sheet
 is what the official visit records are computed against, and it already carries every variant —
 regular, Friday, early dismissal, assembly and finals.
 
-The tables in `ScheduleEngine.kt` are a hand-copied subset of it, and so are `BELL_*` in
-`viewsonic-dashboard/index.html`. As of 2026-09-03 the two copies disagree with each other:
+The tables in `ScheduleEngine.kt` are a hand-copied subset of it, cut to Robert's own day
+(his decision, 2026-12-29):
 
-| | Lobby dashboard | This repo |
-|---|---|---|
-| Period 7 | Mon–Thu 15:35–16:30, Fri 14:58–15:46 | **absent** |
-| Friday Period 0 | 07:30–08:18 | **07:06–07:54** |
-| Friday Teacher Collaboration | absent | 08:00–08:55 |
-| Early dismissal / assembly / finals | all present | **absent — falls back to regular** |
+- His day is 8:00 to 4:30. **Period 0 and Period 7 are left out on purpose. Do not add them.**
+- 8:00 to the first bell is an "edge" row, not a class. The first bell is 8:25, or 8:55 on Friday.
+- Dismissal (3:30, or 2:53 on Friday) to 4:30 is the "After School" edge row.
 
-So this watch currently shows the day ending an hour early, disagrees about Friday morning by
-24 minutes, and is silently wrong for the whole of any early-dismissal, assembly or finals day.
+**Still missing: early dismissal, assembly and finals.** On those days (February 17 and May 27-28,
+2027, among others) the watch shows the normal schedule, which is wrong.
 
 **Before changing any time in `ScheduleEngine.kt`, read the sheet.** Do not copy from the
 dashboard, and do not copy from here into the dashboard — both are downstream. Adding the

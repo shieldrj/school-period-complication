@@ -1,7 +1,6 @@
 package com.shieldrj.schoolperiod.complication
 
 import android.app.PendingIntent
-import android.content.Intent
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
@@ -10,14 +9,10 @@ import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationText
 import androidx.wear.watchface.complications.data.ComplicationType
-import androidx.wear.watchface.complications.data.CountDownTimeReference
 import androidx.wear.watchface.complications.data.GoalProgressComplicationData
 import androidx.wear.watchface.complications.data.LongTextComplicationData
-import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
-import androidx.wear.watchface.complications.data.TimeDifferenceComplicationText
-import androidx.wear.watchface.complications.data.TimeDifferenceStyle
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 import com.shieldrj.schoolperiod.airquality.AirQualityReading
@@ -25,7 +20,6 @@ import com.shieldrj.schoolperiod.airquality.AirQualityRepository
 import com.shieldrj.schoolperiod.airquality.AirQualitySchedule
 import com.shieldrj.schoolperiod.engine.ScheduleEngine
 import com.shieldrj.schoolperiod.model.PeriodStatus
-import com.shieldrj.schoolperiod.ui.MainActivity
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -61,12 +55,7 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
         val time = now.toLocalTime()
         val nowEpochMillis = now.toInstant().toEpochMilli()
 
-        val schoolNextChange = ScheduleEngine.nextStatusChange(date, time)
-        val nextRefresh = AirQualitySchedule.nextComplicationRefresh(date, time, schoolNextChange)
-        ComplicationRefreshScheduler.scheduleUpdateAt(
-            this,
-            nextRefresh.atZone(zone).toInstant()
-        )
+        ComplicationRefreshScheduler.scheduleNextRefresh(this, now)
 
         val copy = if (AirQualitySchedule.isAirQualityActive(date, time)) {
             val reading = AirQualityRepository.getLatest(
@@ -82,19 +71,7 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
         return createComplicationData(
             request.complicationType,
             copy,
-            createTapIntent()
-        )
-    }
-
-    private fun createTapIntent(): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        return PendingIntent.getActivity(
-            this,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            openAppIntent(this)
         )
     }
 
@@ -116,7 +93,7 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
 
     /** Builds self-updating copy anchored to real instants. */
     private fun liveCopy(status: PeriodStatus, date: LocalDate, zone: ZoneId): Copy {
-        val end = status.windowEnd?.let { instantOf(date, it, zone) }
+        val end = status.countdownTo?.let { instantOf(date, it, zone) }
         val start = status.windowStart?.let { instantOf(date, it, zone) }
 
         if (end == null) {
@@ -128,7 +105,7 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
         val description = when (status) {
             is PeriodStatus.Active -> countdownText(end, "${status.period.name} · ^1 left")
             is PeriodStatus.Passing -> countdownText(end, "^1 until ${status.nextPeriod.name}")
-            is PeriodStatus.BeforeSchool -> countdownText(end, "^1 until ${status.firstPeriod.name}")
+            is PeriodStatus.BeforeSchool -> countdownText(end, "^1 until the first bell")
             else -> plainText(status.fullDescription)
         }
 
@@ -293,24 +270,4 @@ class PeriodComplicationService : SuspendingComplicationDataSourceService() {
             .asFloat()
             .div(totalSeconds.toFloat())
     }
-
-    /**
-     * A countdown the watch face renders and refreshes itself.
-     *
-     * [pattern] may embed the countdown with `^1`; without it the text is just the remaining time.
-     */
-    private fun countdownText(target: Instant, pattern: String? = null): ComplicationText =
-        TimeDifferenceComplicationText.Builder(
-            TimeDifferenceStyle.SHORT_SINGLE_UNIT,
-            CountDownTimeReference(target)
-        )
-            .setMinimumTimeUnit(TimeUnit.MINUTES)
-            .apply { pattern?.let { setText(it) } }
-            .build()
-
-    private fun plainText(text: String): ComplicationText =
-        PlainComplicationText.Builder(text).build()
-
-    private fun instantOf(date: LocalDate, time: LocalTime, zone: ZoneId): Instant =
-        time.atDate(date).atZone(zone).toInstant()
 }
