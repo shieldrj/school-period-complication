@@ -78,6 +78,25 @@ weather is the picture, and a satellite circles it as the day goes by. Install i
   only apps signed with the same key.
 - **This repo is public.** No screenshot of the real card, no event names, no location in a log.
 
+## TV Home Panel (`tvhome/`)
+
+Covers the ad banner on Robert's **Google TV** home screen with a drawing of Los Angeles that holds the weather,
+his calendar, the next Bengals game and the Denon's sound mode. He chose "Griffith at dusk" on 2026-12-31. Google's
+suggestions stay, because he likes them. Install it with `..\random-projects\google-tv\tv.cmd on`, `.\deploy-tv.ps1`, then `tv.cmd off`.
+
+- It is an accessibility service, because only that can draw over Google's home screen, read where the ad is, and
+  catch a remote button. Google scrambles its ids, so `HomeScreen.kt` goes by words, shapes and places. If Google
+  redesigns the page the panel simply does not appear: read the new layout with `uiautomator dump` and fix the tests first.
+- Pressing down from the tabs would land on the ad, which then fills the screen. The service moves the highlight to
+  the first suggestion instead, and up from there goes Home.
+- The Crunchyroll button switches the Denon between Dolby and stereo. The app learns the button the first time it is
+  pressed, by seeing Crunchyroll open. Clearing the app's data makes it learn again.
+- `Agenda`, `Alerts`, `Bengals`, `Data` and `Weather` are My Day's files, copied at build time. A change there needs
+  `deploy-phone.ps1` **and** `deploy-tv.ps1`.
+- The TV cannot tell where it is. `tv.place` in `local.properties` (not in git) says, to two decimals.
+- `Scene.kt` draws by the real height of the sun. `PreviewActivity` shows made-up days: `adb shell am start -n
+  com.shieldrj.tvhome.debug/com.shieldrj.tvhome.PreviewActivity -e page 1`.
+
 ## Architecture
 
 - **`engine/ScheduleEngine.kt`** — the schedule tables and the "what period is it" logic. Pure
