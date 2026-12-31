@@ -8,3 +8,6 @@ airgradient.token=
 # Optional: monitor serial number if your AirGradient account has multiple locations.
 # Leave blank to automatically use your first indoor monitor.
 airgradient.serialno=
+
+# Optional: where the TV is, for the tvhome weather. Two decimals are enough: "lat,lon".
+tv.place=

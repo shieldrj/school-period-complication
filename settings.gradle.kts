@@ -20,5 +20,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "school-period-complication"
-include(":app", ":myday")
+include(":app", ":myday", ":tvhome")
 

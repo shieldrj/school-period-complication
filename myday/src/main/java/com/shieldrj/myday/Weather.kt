@@ -19,6 +19,9 @@ enum class Sky { CLEAR, PARTLY, CLOUDY, RAIN, STORM, SNOW, FOG, WIND }
 
 data class Hour(val start: Instant, val temp: Int, val sky: Sky, val words: String, val day: Boolean, val rain: Int, val wind: String = "")
 
+/** What the pictures say about the weather. */
+data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?, val alert: Boolean = false, val unsure: Boolean = false)
+
 /** What a weather station measured, which beats a forecast of the same hour. [words] is blank when it only gave a temperature. */
 data class Reading(val temp: Int, val sky: Sky, val words: String, val day: Boolean, val at: Instant, val place: String) {
     /** Stations report at least hourly. Older than this, the station has gone quiet. */

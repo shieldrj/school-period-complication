@@ -16,9 +16,6 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 
-/** What the poster says about the weather. */
-data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?, val alert: Boolean = false, val unsure: Boolean = false)
-
 /** Draws the picture at the top of the card. All places are on a 342 x 200 sheet, scaled to fit. */
 class Poster(context: Context) {
     private val display: Typeface = context.resources.getFont(R.font.russo_one)
