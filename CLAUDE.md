@@ -69,6 +69,8 @@ weather is the picture, and a satellite circles it as the day goes by. Install i
   still picture for the home screen only, replaced when the color changes. Raise `DRAWING` when the drawing changes.
 - If he picks another wallpaper, the app must leave it alone and the card gets its box back (`Mountains.plan`). It tells by
   the wallpaper's id. "Use the mountain wallpaper" on the setup page turns it on again.
+- The open card is as wide as the row of app icons, and the plus sits beside the date (Robert, 2026-12-31).
+- The card's rain chance is **this hour's**, the same number the weather screen shows. A later hour is always named.
 - `Poster.draw(open = true)` has a clear background, so nothing in it may be filled with the ground color: use `hole()`.
 - `Alerts.kt` skips warnings marked "Past", which stay in the feed after they are replaced. Never show "no
   warnings" unless a check succeeded; the screen says when the last check was if it is over 30 minutes old.

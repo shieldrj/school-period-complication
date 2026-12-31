@@ -9,16 +9,12 @@
     <FrameLayout android:id="@+id/hero" android:layout_width="match_parent" android:layout_height="200dp">
         <ImageView android:id="@+id/poster" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
-            <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="50" android:orientation="vertical">
-                <FrameLayout android:id="@+id/tapMain" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="65" android:contentDescription="@string/open_setup" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="56" android:orientation="vertical">
+                <FrameLayout android:id="@+id/tapAdd" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="26" android:contentDescription="@string/add_event" />
+                <FrameLayout android:id="@+id/tapMain" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="39" android:contentDescription="@string/open_setup" />
                 <FrameLayout android:id="@+id/tapSkyWords" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="35" android:contentDescription="@string/open_weather" />
             </LinearLayout>
-            <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="50" android:orientation="vertical">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="32" android:gravity="end" android:orientation="horizontal">
-                    <FrameLayout android:id="@+id/tapAdd" android:layout_width="72dp" android:layout_height="match_parent" android:contentDescription="@string/add_event" />
-                </LinearLayout>
-                <FrameLayout android:id="@+id/tapSky" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="68" android:contentDescription="@string/open_weather" />
-            </LinearLayout>
+            <FrameLayout android:id="@+id/tapSky" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="44" android:contentDescription="@string/open_weather" />
         </LinearLayout>
     </FrameLayout>
 

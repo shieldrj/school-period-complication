@@ -103,7 +103,7 @@ object Card {
         val foot = listOf(
             data.tank()?.let { "Tank $it" } ?: "Tank –",
             air?.let { "Home air ${it.formattedPm25()} ${it.pm25Level().label.lowercase()}" } ?: "Home air –",
-            weather?.rain(now)?.let { "Rain $it%" } ?: "Rain –"
+            weather?.rain(now, zone) ?: "Rain –"
         )
         val calendar = data.may(android.Manifest.permission.READ_CALENDAR)
         val open = Mountains.show(context, moment.theme)
@@ -143,8 +143,10 @@ object Card {
                 // Mutable so that each row can fill in its own event; the package keeps it from going anywhere else.
                 PendingIntent.getActivity(context, 1, Intent(Intent.ACTION_VIEW).setPackage(CALENDAR), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             )
-            setViewPadding(R.id.list, px(context, 18 * k), px(context, (if (short) 5 else 9) * k), px(context, 18 * k), 0)
-            setViewPadding(R.id.foot, px(context, 18 * k), px(context, 4 * k), px(context, 18 * k), px(context, (if (short) 11 else 13) * k))
+            // With no box to stay inside, the words line up with the edges of the app icons below.
+            val side = px(context, (if (open) Poster.EDGE else 18f) * k)
+            setViewPadding(R.id.list, side, px(context, (if (short) 5 else 9) * k), side, 0)
+            setViewPadding(R.id.foot, side, px(context, 4 * k), side, px(context, (if (short) 11 else 13) * k))
             listOf(R.id.tank, R.id.air, R.id.rain).forEachIndexed { i, view ->
                 setTextViewText(view, foot[i])
                 setTextViewTextSize(view, dp, 13f * k)
