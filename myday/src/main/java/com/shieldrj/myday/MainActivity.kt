@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -64,16 +66,30 @@ class MainActivity : Activity() {
         step(manager.getAppWidgetIds(card).isNotEmpty(), "The card on your home screen", "Add the card") {
             manager.requestPinAppWidget(card, null, null)
         }
+        val up = Mountains.isUp(this)
+        step(up, "The mountains behind the card", "Use the mountain wallpaper") {
+            Mountains.turnOn(this)
+            Card.refresh(this, null, force = true)
+            page.postDelayed({ show() }, 4000)
+        }
+        text(if (up) "The wallpaper changes color with the weather. To stop it, choose any other wallpaper in your phone's settings. The card gets its box back." else "This replaces your home screen wallpaper. Your lock screen stays the same.", 14f)
         text("Your approximate location goes only to the National Weather Service, to ask for the forecast. Outside the United States it goes to Open-Meteo instead. Your calendar stays on this phone.", 14f)
         text("At other times", 22f)
         val poster = Poster(this)
         for ((moment, sky) in Samples.all) page.addView(ImageView(this).apply {
-            setImageBitmap(poster.draw(moment, sky, 1026))
+            setImageBitmap(if (up) scene(poster, moment, sky) else poster.draw(moment, sky, 1026))
             adjustViewBounds = true
             contentDescription = "Sample: ${moment.big} ${moment.first}"
             setPadding(0, dp(8), 0, dp(8))
         })
         text("These are samples.", 14f)
+    }
+
+    /** The top half of the home screen, half size, as it looks with the card on the mountains. */
+    private fun scene(poster: Poster, moment: Moment, sky: SkyNow): Bitmap {
+        val whole = Mountains.draw(moment.theme, 720, 1560)
+        Canvas(whole).drawBitmap(poster.draw(moment, sky, 634, short = true, open = true), 43f, 122f, null)
+        return Bitmap.createBitmap(whole, 0, 0, 720, 900)
     }
 
     private fun step(done: Boolean, what: String, button: String, act: () -> Unit) {

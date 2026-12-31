@@ -10,6 +10,8 @@
     <!-- The minute tick. It never wakes the phone: see Card.arm. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The mountains behind the card. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Defined by the Civic app. Granted only to apps signed with the same key. -->
     <uses-permission android:name="com.shieldrj.civic5mt.dev.permission.READ_TANK" />
     <uses-permission android:name="com.shieldrj.civic5mt.permission.READ_TANK" />

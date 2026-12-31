@@ -63,6 +63,16 @@ class MyDayTest {
         assertEquals(listOf("2h 30m", "to Lunch", "at 12:30"), listOf(m.big, m.first, m.second))
     }
 
+    @Test fun `the wallpaper changes with the color and never over his own choice`() {
+        fun plan(on: Boolean, set: Int?, now: Int, had: String?, want: String) = Mountains.plan(on, set, now, had, want).name
+        assertEquals("BOX", plan(on = false, set = null, now = 8, had = null, want = "1 RED"))
+        assertEquals("SET", plan(on = true, set = null, now = 8, had = null, want = "1 RED"))
+        assertEquals("KEEP", plan(on = true, set = 9, now = 9, had = "1 RED", want = "1 RED"))
+        assertEquals("SET", plan(on = true, set = 9, now = 9, had = "1 RED", want = "1 RAIN"))
+        // He picked another wallpaper: leave it alone, even when the weather turns.
+        assertEquals("BOX", plan(on = true, set = 9, now = 10, had = "1 RED", want = "1 RAIN"))
+    }
+
     @Test fun `the color follows the sky`() {
         assertEquals(Theme.RED, moment("2026-12-30T10:00", hour = hour(Sky.CLOUDY, true)).theme)
         assertEquals(Theme.NIGHT, moment("2026-12-30T19:00", hour = hour(Sky.CLEAR, false)).theme)
