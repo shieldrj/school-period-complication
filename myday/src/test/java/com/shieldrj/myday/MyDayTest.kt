@@ -178,6 +178,27 @@ class MyDayTest {
         assertEquals("this hour comes first", 71, w.next(at("2026-12-30T21:30"), 24).first().temp)
     }
 
+    private fun reading(vararg obs: String) = Reading.parse(JSONObject("""{"features":[${obs.joinToString(",") { """{"properties":$it}""" }}]}"""), "Airport")
+    private fun obs(time: String, c: String, words: String = "Light Rain and Fog/Mist", icon: String = "\"x/land/night/rain?size=medium\"", qc: String = "V") =
+        """{"timestamp":"${time}:00-08:00","temperature":{"value":$c,"qualityControl":"$qc"},"textDescription":"$words","icon":$icon}"""
+
+    @Test fun `a station's reading beats the forecast for now`() {
+        val hour = Hour(at("2026-12-30T21:00"), 60, Sky.CLOUDY, "Cloudy", false, 89, "15 mph S")
+        val w = Weather(listOf(hour), hour.start)
+        val now = at("2026-12-30T21:40")
+        assertEquals(hour.copy(temp = 57, sky = Sky.RAIN, words = "Light rain"), w.now(now, reading(obs("2026-12-30T21:35", "14"))))
+        assertEquals("a bare temperature keeps the forecast's sky", hour.copy(temp = 57), w.now(now, reading(obs("2026-12-30T21:35", "14", "", "null"))))
+        assertEquals("too old", hour, w.now(now, reading(obs("2026-12-30T20:20", "14"))))
+        assertEquals("no station", hour, w.now(now, null))
+    }
+
+    @Test fun `blank and rejected readings are skipped`() {
+        val r = reading(obs("2026-12-30T21:35", "null"), obs("2026-12-30T21:30", "40", qc = "X"), obs("2026-12-30T20:55", "13.9"))
+        assertEquals(57, r!!.temp)
+        assertEquals(at("2026-12-30T20:55"), r.at)
+        assertNull(reading(obs("2026-12-30T21:35", "null")))
+    }
+
     @Test fun `thunder in the icon is in the words too`() {
         fun words(icon: String, said: String) = Weather.parse(JSONObject("""{"properties":{"periods":[
             {"startTime":"2026-12-30T22:00:00-08:00","temperature":58,"icon":"x/land/night/$icon,100","shortForecast":"$said","windSpeed":"15 mph","windDirection":"S"}]}}"""), Instant.EPOCH).hours.single()

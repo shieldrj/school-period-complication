@@ -90,11 +90,10 @@ object Card {
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
         val weather = data.weather()
-        val hour = weather?.at(now)
+        val hour = weather?.now(now, data.reading())
         val events = data.events(now)
         val moment = Moment.of(now.atZone(zone), events, data.game(), hour)
-        val today = now.atZone(zone).toLocalDate()
-        val sky = hour?.let { SkyNow(it.temp, it.words, it.sky, it.day, weather.high(today, zone, data.highSoFar(today)), weather.low(now, zone), alert = !data.alerts(now).isNullOrEmpty()) }
+        val sky = hour?.let { data.sky(weather, it, now, zone) }
         val lines = Agenda.lines(events, now, zone)
         val air = data.air()?.takeIf { it.isFreshEnoughForComplication(now.toEpochMilli()) }
         val foot = listOf(
@@ -105,23 +104,26 @@ object Card {
         val calendar = data.may(android.Manifest.permission.READ_CALENDAR)
         val signature = listOf(moment.copy(at = moment.at?.let { (it * 40).roundToInt() / 40f }), sky, lines, foot, calendar, ids.toList())
         if (signature == shown) return
-        val poster = Poster(context).draw(moment, sky)
+        val poster = Poster(context)
         val manager = AppWidgetManager.getInstance(context)
         for (id in ids) manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), poster, moment, sky, lines, foot, calendar))
         shown = signature
     }
 
     private fun views(
-        context: Context, size: Bundle, poster: android.graphics.Bitmap, moment: Moment, sky: SkyNow?,
+        context: Context, size: Bundle, poster: Poster, moment: Moment, sky: SkyNow?,
         lines: List<Line>, foot: List<String>, calendar: Boolean
     ): RemoteViews {
         // One UI lays a card out larger than the space it has and then shrinks it, so everything is sized by the width given.
         val width = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 100 } ?: 342
         val k = width / Poster.W
+        // At three rows tall the full picture leaves room for only two events, so a short card gets a short picture.
+        val height = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        val short = height > 0 && height / k < 330
         val dp = TypedValue.COMPLEX_UNIT_DIP
         return RemoteViews(context.packageName, R.layout.card).apply {
-            setViewLayoutHeight(R.id.hero, Poster.H * k, dp)
-            setImageViewBitmap(R.id.poster, poster)
+            setViewLayoutHeight(R.id.hero, Poster.height(short) * k, dp)
+            setImageViewBitmap(R.id.poster, poster.draw(moment, sky, short = short))
             setContentDescription(
                 R.id.poster,
                 listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }, if (sky?.alert == true) "Weather warning in effect" else null).joinToString(". ")
@@ -135,8 +137,8 @@ object Card {
                 // Mutable so that each row can fill in its own event; the package keeps it from going anywhere else.
                 PendingIntent.getActivity(context, 1, Intent(Intent.ACTION_VIEW).setPackage(CALENDAR), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             )
-            setViewPadding(R.id.list, px(context, 18 * k), px(context, 9 * k), px(context, 18 * k), 0)
-            setViewPadding(R.id.foot, px(context, 18 * k), px(context, 4 * k), px(context, 18 * k), px(context, 13 * k))
+            setViewPadding(R.id.list, px(context, 18 * k), px(context, (if (short) 5 else 9) * k), px(context, 18 * k), 0)
+            setViewPadding(R.id.foot, px(context, 18 * k), px(context, 4 * k), px(context, 18 * k), px(context, (if (short) 11 else 13) * k))
             listOf(R.id.tank, R.id.air, R.id.rain).forEachIndexed { i, view ->
                 setTextViewText(view, foot[i])
                 setTextViewTextSize(view, dp, 13f * k)

@@ -75,12 +75,13 @@ class WeatherActivity : Activity() {
         val here = now.atZone(zone)
         val today = here.toLocalDate()
         val weather = data.weather()
-        val hour = weather?.at(now)
+        val reading = data.reading()?.takeIf { it.fresh(now) }
+        val hour = weather?.now(now, reading)
         val poster = Poster(this)
         page.removeAllViews()
 
         if (weather != null && hour != null) {
-            val sky = SkyNow(hour.temp, hour.words, hour.sky, hour.day, weather.high(today, zone, data.highSoFar(today)), weather.low(now, zone))
+            val sky = data.sky(weather, hour, now, zone)
             val top = data.town()?.ifEmpty { null }?.let { "Near $it" } ?: here.format(DATE)
             val lines = listOf("Rain ${hour.rain}% this hour", "Wind ${hour.wind}")
             bar.setBackgroundColor(Poster.ground(Poster.theme(sky)))
@@ -99,7 +100,7 @@ class WeatherActivity : Activity() {
 
         if (weather != null && hour != null) {
             title("Next 24 hours")
-            hours(weather.next(now, 24), now, zone, poster)
+            hours(listOf(hour) + weather.next(now, 24).drop(1), zone, poster)
             title("This week")
             for (day in weather.week(today, zone)) page.addView(day(day, poster))
         }
@@ -115,8 +116,9 @@ class WeatherActivity : Activity() {
             contentDescription = "Open the weather on Google"
             setOnClickListener { google() }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(20), dp(24), dp(20), dp(8)) })
+        if (reading != null && hour != null) words("${reading.temp}° measured at ${reading.place}, ${Alert.clock(reading.at, zone)}", 14f, SOFT)
         words(
-            "National Weather Service" + (weather?.let { ", updated ${Alert.clock(it.fetched, zone)}" } ?: ""), 14f, SOFT
+            "Forecast from the National Weather Service" + (weather?.let { ", updated ${Alert.clock(it.fetched, zone)}" } ?: ""), 14f, SOFT
         )
     }
 
@@ -161,7 +163,7 @@ class WeatherActivity : Activity() {
 
     // --- Forecast -----------------------------------------------------------------------------------
 
-    private fun hours(hours: List<Hour>, now: Instant, zone: ZoneId, poster: Poster) {
+    private fun hours(hours: List<Hour>, zone: ZoneId, poster: Poster) {
         val row = LinearLayout(this).apply { setPadding(dp(12), 0, dp(12), 0) }
         hours.forEachIndexed { i, h ->
             val name = if (i == 0) "Now" else h.start.atZone(zone).format(HOUR)
