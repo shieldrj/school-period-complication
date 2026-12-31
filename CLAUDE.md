@@ -57,6 +57,9 @@ weather is the picture, and a satellite circles it as the day goes by. Install i
 - The minute alarm is `RTC`, not `RTC_WAKEUP`: it must never wake the phone.
 - Tapping the weather opens `WeatherActivity`: warnings, 24 hours, the week, and a Google button, which
   Robert wants kept. It opens the Google app's weather results. Google keeps its real weather screen to its own app.
+- **The weather must follow him anywhere** (Robert, 2026-12-30). A move of over 3 km makes everything due at once,
+  and a reading or warning kept for another place is never shown. The Weather Service covers only the United
+  States; when it answers `InvalidPoint`, Open-Meteo gives the forecast and the screen says warnings are not available.
 - "Now" is a reading from the nearest official station (within 15 km, under 75 minutes old); the forecast fills
   in when there is none. Days and hours ahead are the National Weather Service forecast.
 - Robert keeps the card three rows tall and will not move his apps for it. A short card gets a shorter picture

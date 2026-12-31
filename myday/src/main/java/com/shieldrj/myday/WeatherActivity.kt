@@ -118,7 +118,7 @@ class WeatherActivity : Activity() {
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(20), dp(24), dp(20), dp(8)) })
         if (reading != null && hour != null) words("${reading.temp}° measured at ${reading.place}, ${Alert.clock(reading.at, zone)}", 14f, SOFT)
         words(
-            "Forecast from the National Weather Service" + (weather?.let { ", updated ${Alert.clock(it.fetched, zone)}" } ?: ""), 14f, SOFT
+            (weather?.let { "Forecast from ${it.source}, updated ${Alert.clock(it.fetched, zone)}" } ?: "Forecast from the National Weather Service"), 14f, SOFT
         )
     }
 
@@ -131,12 +131,13 @@ class WeatherActivity : Activity() {
         val old = Duration.between(checked, now) > Duration.ofMinutes(30)
         alerts?.forEach { page.addView(warning(it, now, zone)) }
         val note = when {
+            !data.warned() -> "Weather warnings are only available in the United States."
             alerts == null -> "Could not check for weather warnings."
             old -> "Weather warnings were last checked at ${Alert.clock(checked, zone)}."
             alerts.isEmpty() -> "No weather warnings here."
             else -> return
         }
-        words(note, 15f, if (alerts == null || old) YELLOW else SOFT)
+        words(note, 15f, if (data.warned() && (alerts == null || old)) YELLOW else SOFT)
     }
 
     private fun warning(alert: Alert, now: Instant, zone: ZoneId): View {

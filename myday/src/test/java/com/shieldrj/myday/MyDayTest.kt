@@ -178,6 +178,25 @@ class MyDayTest {
         assertEquals("this hour comes first", 71, w.next(at("2026-12-30T21:30"), 24).first().temp)
     }
 
+    @Test fun `a trip counts as a move and a wandering fix does not`() {
+        assertTrue(Place.moved(null, "34.05,-117.75"))
+        assertTrue("a kilometer or two", !Place.moved("34.05,-117.75", "34.06,-117.77"))
+        assertTrue("the next town", Place.moved("34.05,-117.75", "34.10,-117.72"))
+        assertEquals("Los Angeles to Cincinnati", 3050.0, Place.km("34.05,-118.24", "39.10,-84.51"), 30.0)
+        assertTrue(Place.near("34.05,-117.75", "34.10,-117.72"))
+        assertTrue(!Place.near("34.05,-117.75", "39.10,-84.51") && !Place.near(null, "34.05,-117.75"))
+    }
+
+    @Test fun `the rest of the world is read too`() {
+        val w = Weather.parse(JSONObject("""{"timezone":"Europe/London","hourly":{"time":[1798704000,1798707600,1798711200],"temperature_2m":[53.5,51.4,null],
+            "precipitation_probability":[null,80,10],"weather_code":[0,63,3],"is_day":[0,1,1],"wind_speed_10m":[4.6,12.2,3],"wind_direction_10m":[350,181,90]}}"""), Instant.EPOCH)
+        assertEquals("Open-Meteo", w.source)
+        assertEquals(listOf(Hour(Instant.ofEpochSecond(1798704000), 54, Sky.CLEAR, "Clear", false, 0, "5 mph N"),
+            Hour(Instant.ofEpochSecond(1798707600), 51, Sky.RAIN, "Rain", true, 80, "12 mph S")), w.hours)
+        assertEquals(Sky.STORM, Weather.code(96, true).first)
+        assertEquals(Sky.SNOW, Weather.code(66, true).first)
+    }
+
     private fun reading(vararg obs: String) = Reading.parse(JSONObject("""{"features":[${obs.joinToString(",") { """{"properties":$it}""" }}]}"""), "Airport")
     private fun obs(time: String, c: String, words: String = "Light Rain and Fog/Mist", icon: String = "\"x/land/night/rain?size=medium\"", qc: String = "V") =
         """{"timestamp":"${time}:00-08:00","temperature":{"value":$c,"qualityControl":"$qc"},"textDescription":"$words","icon":$icon}"""

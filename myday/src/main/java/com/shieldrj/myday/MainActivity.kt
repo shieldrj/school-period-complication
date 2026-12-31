@@ -64,7 +64,7 @@ class MainActivity : Activity() {
         step(manager.getAppWidgetIds(card).isNotEmpty(), "The card on your home screen", "Add the card") {
             manager.requestPinAppWidget(card, null, null)
         }
-        text("Your location goes only to the National Weather Service, to ask for the forecast. Your calendar stays on this phone.", 14f)
+        text("Your approximate location goes only to the National Weather Service, to ask for the forecast. Outside the United States it goes to Open-Meteo instead. Your calendar stays on this phone.", 14f)
         text("At other times", 22f)
         val poster = Poster(this)
         for ((moment, sky) in Samples.all) page.addView(ImageView(this).apply {
