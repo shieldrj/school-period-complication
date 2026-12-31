@@ -46,6 +46,7 @@ object Card {
 
     /** What is on the home screen now, so that a tick that changes nothing costs nothing. */
     private var shown: Any? = null
+    private var wasUnsure = false
 
     fun refresh(context: Context, pending: BroadcastReceiver.PendingResult?, force: Boolean) {
         val app = context.applicationContext
@@ -58,8 +59,9 @@ object Card {
                     // First, so that a failure further on cannot stop the clock.
                     arm(app, data.game())
                     if (force) shown = null
-                    draw(app, data, ids)
-                    if (withTimeoutOrNull(8500) { data.fetch(Instant.now()) } == true) draw(app, data, ids)
+                    draw(app, data, ids, asked = false)
+                    withTimeoutOrNull(8500) { data.fetch(Instant.now()) }
+                    draw(app, data, ids, asked = true)
                 }
             } catch (e: Exception) {
                 Log.e(Data.TAG, "Refresh failed", e)
@@ -86,14 +88,16 @@ object Card {
         context, 0, Intent(TICK).setClass(context, TickReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    private fun draw(context: Context, data: Data, ids: IntArray) {
+    /** [asked] is false before the fetch. A phone waking up has old warnings for a moment, which is no reason for a "?". */
+    private fun draw(context: Context, data: Data, ids: IntArray, asked: Boolean) {
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
         val weather = data.weather()
         val hour = weather?.now(now, data.reading())
         val events = data.events(now)
         val moment = Moment.of(now.atZone(zone), events, data.game(), hour)
-        val sky = hour?.let { data.sky(weather, it, now, zone) }
+        val sky = hour?.let { data.sky(weather, it, now, zone) }?.let { it.copy(unsure = it.unsure && (asked || wasUnsure)) }
+        wasUnsure = sky?.unsure == true
         val lines = Agenda.lines(events, now, zone)
         val air = data.air()?.takeIf { it.isFreshEnoughForComplication(now.toEpochMilli()) }
         val foot = listOf(
@@ -126,7 +130,7 @@ object Card {
             setImageViewBitmap(R.id.poster, poster.draw(moment, sky, short = short))
             setContentDescription(
                 R.id.poster,
-                listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }, if (sky?.alert == true) "Weather warning in effect" else null).joinToString(". ")
+                listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }, if (sky?.alert == true) "Weather warning in effect" else if (sky?.unsure == true) "Could not check for weather warnings" else null).joinToString(". ")
             )
             val rows = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
             val shownLines = if (calendar) lines else listOf(Line("", "Tap the poster to finish setup", "", null))

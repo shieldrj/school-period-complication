@@ -5,8 +5,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-// What the National Weather Service says, read from its hourly forecast. No Android in this file.
+// What the National Weather Service says, or Open-Meteo outside the United States. No Android in this file.
 
 enum class Sky { CLEAR, PARTLY, CLOUDY, RAIN, STORM, SNOW, FOG, WIND }
 
@@ -39,7 +44,23 @@ data class Reading(val temp: Int, val sky: Sky, val words: String, val day: Bool
 /** One line of the week. */
 data class Day(val date: LocalDate, val sky: Sky, val words: String, val high: Int, val low: Int, val rain: Int)
 
-data class Weather(val hours: List<Hour>, val fetched: Instant) {
+/** Places are "34.05,-117.75", as the Weather Service wants them. */
+object Place {
+    fun km(a: String, b: String): Double {
+        val (lat1, lon1) = a.split(",").map { Math.toRadians(it.toDouble()) }
+        val (lat2, lon2) = b.split(",").map { Math.toRadians(it.toDouble()) }
+        val h = sin((lat2 - lat1) / 2).pow(2) + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2).pow(2)
+        return 2 * 6371 * asin(sqrt(h))
+    }
+
+    /** An approximate location wanders a kilometer or two while the phone lies still. That is not a move. */
+    fun moved(from: String?, to: String) = from == null || km(from, to) > 3
+
+    /** Near enough that the old forecast is better than none until the new one comes. */
+    fun near(a: String?, b: String?) = a != null && b != null && km(a, b) < 25
+}
+
+data class Weather(val hours: List<Hour>, val fetched: Instant, val source: String = "the National Weather Service") {
 
     /** The hour [now] is in, or null when the forecast is too old to cover it. */
     fun at(now: Instant): Hour? = hours.lastOrNull { it.start <= now }?.takeIf { now < it.start.plusSeconds(3600) }
@@ -86,6 +107,7 @@ data class Weather(val hours: List<Hour>, val fetched: Instant) {
 
     companion object {
         fun parse(json: JSONObject, fetched: Instant): Weather {
+            if (json.has("hourly")) return world(json.getJSONObject("hourly"), fetched)
             val periods = json.getJSONObject("properties").getJSONArray("periods")
             return Weather(
                 (0 until periods.length()).map(periods::getJSONObject).map {
@@ -105,6 +127,37 @@ data class Weather(val hours: List<Hour>, val fetched: Instant) {
                 fetched
             )
         }
+
+        /** Open-Meteo sends one list for each thing it knows, all in step. */
+        private fun world(h: JSONObject, fetched: Instant): Weather {
+            val times = h.getJSONArray("time")
+            val temps = h.getJSONArray("temperature_2m")
+            return Weather((0 until times.length()).filter { !temps.isNull(it) }.map { i ->
+                fun n(key: String) = h.optJSONArray(key)?.takeIf { !it.isNull(i) }?.getDouble(i)
+                val day = n("is_day") != 0.0
+                val (sky, words) = code(n("weather_code")?.toInt() ?: 0, day)
+                val wind = n("wind_speed_10m")?.let { "${Math.round(it)} mph ${compass(n("wind_direction_10m") ?: 0.0)}" }.orEmpty()
+                Hour(Instant.ofEpochSecond(times.getLong(i)), Math.round(temps.getDouble(i)).toInt(), sky, words, day, n("precipitation_probability")?.toInt() ?: 0, wind)
+            }, fetched, "Open-Meteo")
+        }
+
+        /** The World Meteorological Organization's numbers for the weather. */
+        fun code(c: Int, day: Boolean): Pair<Sky, String> = when (c) {
+            0 -> Sky.CLEAR to if (day) "Sunny" else "Clear"
+            1 -> Sky.CLEAR to if (day) "Mostly sunny" else "Mostly clear"
+            2 -> Sky.PARTLY to "Partly cloudy"
+            3 -> Sky.CLOUDY to "Cloudy"
+            45, 48 -> Sky.FOG to "Fog"
+            51, 53, 55, 61, 80 -> Sky.RAIN to "Light rain"
+            63, 81 -> Sky.RAIN to "Rain"
+            65, 82 -> Sky.RAIN to "Heavy rain"
+            56, 57, 66, 67 -> Sky.SNOW to "Freezing rain"
+            in 71..77, 85, 86 -> Sky.SNOW to "Snow"
+            in 95..99 -> Sky.STORM to "Thunderstorms"
+            else -> Sky.PARTLY to "Partly cloudy"
+        }
+
+        fun compass(degrees: Double) = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[Math.floorMod(Math.round(degrees / 45), 8)]
 
         /** The icon's address names the sky: ".../land/night/rain,80?size=small". */
         fun sky(icon: String, words: String): Sky {

@@ -15,7 +15,7 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /** What the poster says about the weather. */
-data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?, val alert: Boolean = false)
+data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?, val alert: Boolean = false, val unsure: Boolean = false)
 
 /** Draws the picture at the top of the card. All places are on a 342 x 200 sheet, scaled to fit. */
 class Poster(context: Context) {
@@ -26,13 +26,13 @@ class Poster(context: Context) {
     fun draw(m: Moment, sky: SkyNow?, width: Int = 1265, short: Boolean = false): Bitmap = sheet(m, sky, width, short) { c, ink ->
         plus(c, ink)
         val lines = if (sky == null) listOf("No weather yet", "") else listOf("${sky.temp}° ${sky.words}", range(sky))
-        words(c, m, lines, sky?.alert == true, ink, if (short) SHORT else TALL)
+        words(c, m, lines, if (sky?.alert == true) "!" else if (sky?.unsure == true) "?" else null, ink, if (short) SHORT else TALL)
     }
 
     /** The top of the weather screen: the same picture, with the satellite going around the day's 24 hours. */
     fun forecast(top: String, hour: Float, sky: SkyNow, lines: List<String>, width: Int): Bitmap {
         val m = Moment(theme(sky), top, "${sky.temp}°", sky.words, range(sky), HOURS, hour / 3f)
-        return sheet(m, sky, width, false) { c, ink -> words(c, m, lines, false, ink, TALL) }
+        return sheet(m, sky, width, false) { c, ink -> words(c, m, lines, null, ink, TALL) }
     }
 
     /** One small picture of the sky, for the lists on the weather screen. */
@@ -65,7 +65,7 @@ class Poster(context: Context) {
         return bitmap
     }
 
-    private fun words(c: Canvas, m: Moment, lines: List<String>, alert: Boolean, ink: Int, y: FloatArray) {
+    private fun words(c: Canvas, m: Moment, lines: List<String>, sign: String?, ink: Int, y: FloatArray) {
         text(c, m.top, 18f, y[0], semi, 15f, ink, 250f)
         val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; color = ink; textSize = 40f }
         while (big.measureText(m.big) > 150f) big.textSize -= 1f
@@ -73,16 +73,22 @@ class Poster(context: Context) {
         text(c, m.first, 18f, y[2], semi, 14f, ink, 154f)
         text(c, m.second, 18f, y[3], semi, 14f, ink, 154f)
         c.drawRect(18f, y[4], 168f, y[4] + 3f, fill(ink))
-        val end = text(c, lines[0], 18f, y[5], semi, 14f, ink, if (alert) 132f else 154f)
+        val end = text(c, lines[0], 18f, y[5], semi, 14f, ink, if (sign != null) 132f else 154f)
         text(c, lines[1], 18f, y[6], semi, 14f, ink, 154f)
-        if (alert) warning(c, end + 14f, y[5] - 5f)
+        if (sign != null) warning(c, end + 14f, y[5] - 5f, sign == "?")
     }
 
-    /** A yellow triangle after the weather when the Weather Service has a warning out. */
-    private fun warning(c: Canvas, x: Float, y: Float) {
+    /** A yellow triangle when a warning is out. An empty one with a "?" when they could not be checked. */
+    private fun warning(c: Canvas, x: Float, y: Float, unsure: Boolean) {
         val sign = Path().apply { moveTo(x, y - 7f); lineTo(x + 8f, y + 6.5f); lineTo(x - 8f, y + 6.5f); close() }
         c.drawPath(sign, line(BLACK, 4f))
-        c.drawPath(sign, fill(YELLOW))
+        c.drawPath(sign, fill(if (unsure) BLACK else YELLOW))
+        if (unsure) {
+            c.drawPath(sign, line(CREAM, 1.3f))
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textAlign = Paint.Align.CENTER; textSize = 9f; color = CREAM }
+            c.drawText("?", x, y + 5.2f, p)
+            return
+        }
         c.drawLine(x, y - 2f, x, y + 1.8f, line(BLACK, 1.8f))
         c.drawCircle(x, y + 4.4f, 1.1f, fill(BLACK))
     }
