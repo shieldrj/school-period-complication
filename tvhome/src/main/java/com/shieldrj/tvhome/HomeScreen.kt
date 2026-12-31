@@ -74,14 +74,6 @@ object HomeScreen {
         return Holes(listOfNotNull(face, tabs, buttons) + items, labels)
     }
 
-    /** The nearest row below the highlight, or above it, as a place in the list. */
-    fun beyond(nodes: List<Node>, down: Boolean): Int? {
-        val from = nodes.firstOrNull { it.focused }?.box ?: return null
-        val rows = nodes.indices.filter { nodes[it].kind == "GridView" && nodes[it].text.isNotEmpty() }
-        return if (down) rows.filter { nodes[it].box.top >= from.bottom }.minByOrNull { nodes[it].box.top }
-        else rows.filter { nodes[it].box.bottom <= from.top }.maxByOrNull { nodes[it].box.bottom }
-    }
-
     /** The banner reads itself out as one sentence that starts "Sponsored." */
     private fun inBanner(nodes: List<Node>, at: Int) = generateSequence(nodes[at].parent) { nodes[it].parent }
         .takeWhile { it >= 0 }.any { nodes[it].text.startsWith("$AD.") }
