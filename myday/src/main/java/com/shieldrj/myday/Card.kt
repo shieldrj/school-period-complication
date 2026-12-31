@@ -106,17 +106,18 @@ object Card {
             weather?.rain(now)?.let { "Rain $it%" } ?: "Rain –"
         )
         val calendar = data.may(android.Manifest.permission.READ_CALENDAR)
-        val signature = listOf(moment.copy(at = moment.at?.let { (it * 40).roundToInt() / 40f }), sky, lines, foot, calendar, ids.toList())
+        val open = Mountains.show(context, moment.theme)
+        val signature = listOf(moment.copy(at = moment.at?.let { (it * 40).roundToInt() / 40f }), sky, lines, foot, calendar, open, ids.toList())
         if (signature == shown) return
         val poster = Poster(context)
         val manager = AppWidgetManager.getInstance(context)
-        for (id in ids) manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), poster, moment, sky, lines, foot, calendar))
+        for (id in ids) manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), poster, moment, sky, lines, foot, calendar, open))
         shown = signature
     }
 
     private fun views(
         context: Context, size: Bundle, poster: Poster, moment: Moment, sky: SkyNow?,
-        lines: List<Line>, foot: List<String>, calendar: Boolean
+        lines: List<Line>, foot: List<String>, calendar: Boolean, open: Boolean
     ): RemoteViews {
         // One UI lays a card out larger than the space it has and then shrinks it, so everything is sized by the width given.
         val width = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 100 } ?: 342
@@ -126,15 +127,16 @@ object Card {
         val short = height > 0 && height / k < 330
         val dp = TypedValue.COMPLEX_UNIT_DIP
         return RemoteViews(context.packageName, R.layout.card).apply {
+            setInt(android.R.id.background, "setBackgroundResource", if (open) 0 else R.drawable.card)
             setViewLayoutHeight(R.id.hero, Poster.height(short) * k, dp)
-            setImageViewBitmap(R.id.poster, poster.draw(moment, sky, short = short))
+            setImageViewBitmap(R.id.poster, poster.draw(moment, sky, short = short, open = open))
             setContentDescription(
                 R.id.poster,
                 listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }, if (sky?.alert == true) "Weather warning in effect" else if (sky?.unsure == true) "Could not check for weather warnings" else null).joinToString(". ")
             )
             val rows = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
             val shownLines = if (calendar) lines else listOf(Line("", "Tap the poster to finish setup", "", null))
-            shownLines.forEachIndexed { i, line -> rows.addItem(i.toLong(), row(context, line, k)) }
+            shownLines.forEachIndexed { i, line -> rows.addItem(i.toLong(), row(context, line, k, open)) }
             setRemoteAdapter(R.id.list, rows.build())
             setPendingIntentTemplate(
                 R.id.list,
@@ -159,11 +161,16 @@ object Card {
         }
     }
 
-    private fun row(context: Context, line: Line, k: Float) = RemoteViews(context.packageName, R.layout.row).apply {
+    private fun row(context: Context, line: Line, k: Float, open: Boolean) = RemoteViews(context.packageName, R.layout.row).apply {
         val dp = TypedValue.COMPLEX_UNIT_DIP
         setTextViewText(R.id.day, line.day)
         setTextViewText(R.id.title, line.title)
         setTextViewText(R.id.time, line.time)
+        // The card's own red and grey are for its black box. On a colored sky they disappear.
+        if (open) {
+            setTextColor(R.id.day, 0xFFFFD9A0.toInt())
+            setTextColor(R.id.time, 0xFFFFE9CC.toInt())
+        }
         for (view in listOf(R.id.day, R.id.title, R.id.time)) setTextViewTextSize(view, dp, 14f * k)
         setViewLayoutWidth(R.id.day, 56 * k, dp)
         setViewPadding(R.id.row, 0, px(context, (if (line.day.isEmpty()) 1f else 4f) * k), 0, px(context, 1f * k))

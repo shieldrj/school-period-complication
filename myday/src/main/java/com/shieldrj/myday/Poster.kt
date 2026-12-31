@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
@@ -23,7 +25,8 @@ class Poster(context: Context) {
     private val bold: Typeface = context.resources.getFont(R.font.golos_bold)
     private val semi: Typeface = context.resources.getFont(R.font.golos_semibold)
 
-    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265, short: Boolean = false): Bitmap = sheet(m, sky, width, short) { c, ink ->
+    /** [open] leaves the ground out, for a card that sits on the [Mountains] wallpaper. */
+    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265, short: Boolean = false, open: Boolean = false): Bitmap = sheet(m, sky, width, short, open) { c, ink ->
         plus(c, ink)
         val lines = if (sky == null) listOf("No weather yet", "") else listOf("${sky.temp}° ${sky.words}", range(sky))
         words(c, m, lines, if (sky?.alert == true) "!" else if (sky?.unsure == true) "?" else null, ink, if (short) SHORT else TALL)
@@ -32,7 +35,7 @@ class Poster(context: Context) {
     /** The top of the weather screen: the same picture, with the satellite going around the day's 24 hours. */
     fun forecast(top: String, hour: Float, sky: SkyNow, lines: List<String>, width: Int): Bitmap {
         val m = Moment(theme(sky), top, "${sky.temp}°", sky.words, range(sky), HOURS, hour / 3f)
-        return sheet(m, sky, width, false) { c, ink -> words(c, m, lines, null, ink, TALL) }
+        return sheet(m, sky, width, false, false) { c, ink -> words(c, m, lines, null, ink, TALL) }
     }
 
     /** One small picture of the sky, for the lists on the weather screen. */
@@ -47,19 +50,19 @@ class Poster(context: Context) {
 
     private fun range(sky: SkyNow) = listOfNotNull(sky.high?.let { "High $it°" }, sky.low?.let { "Low $it°" }).joinToString("  ")
 
-    private fun sheet(m: Moment, sky: SkyNow?, width: Int, short: Boolean, rest: (Canvas, Int) -> Unit): Bitmap {
+    private fun sheet(m: Moment, sky: SkyNow?, width: Int, short: Boolean, open: Boolean, rest: (Canvas, Int) -> Unit): Bitmap {
         val k = width / W
         val bitmap = Bitmap.createBitmap(width, (height(short) * k).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
         c.scale(k, k)
-        val ground = ground(m.theme)
-        val ink = if (m.theme == Theme.GAME) BLACK else CREAM
-        c.drawColor(ground)
-        c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, height(short)); lineTo(W, height(short)); close() }, fill(0x21000000))
+        val ground = if (open) Mountains.sky(m.theme) else ground(m.theme)
+        val ink = if (m.theme == Theme.GAME && !open) BLACK else CREAM
+        if (!open) c.drawColor(ground)
+        if (!open) c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, height(short)); lineTo(W, height(short)); close() }, fill(0x21000000))
         c.save()
         if (short) { c.translate(236f - CX * SMALL, 77f - CY * SMALL); c.scale(SMALL, SMALL) }
         // The stops shrink less than the circle, so that their letters stay readable.
-        orbit(c, m, sky, ground, ink, if (short) 1.25f else 1f)
+        orbit(c, m, sky, ground, ink, if (short) 1.25f else 1f, open)
         c.restore()
         rest(c, ink)
         return bitmap
@@ -102,9 +105,9 @@ class Poster(context: Context) {
         if (dark) c.drawCircle(307f, 29f, 17f, line(BLACK, 1f))
     }
 
-    private fun orbit(c: Canvas, m: Moment, sky: SkyNow?, ground: Int, ink: Int, big: Float) {
+    private fun orbit(c: Canvas, m: Moment, sky: SkyNow?, ground: Int, ink: Int, big: Float, open: Boolean) {
         c.drawCircle(CX, CY, ORBIT, line(ink, 2.5f))
-        if (sky != null) weather(c, sky, ground, m.theme)
+        if (sky != null) weather(c, sky, ground, if (open && m.theme == Theme.GAME) Theme.RED else m.theme)
         val n = m.marks.size
         fun angle(i: Float) = Math.toRadians(-200.0 + i * 360.0 / n)
         fun x(i: Float) = CX + ORBIT * cos(angle(i)).toFloat()
@@ -121,7 +124,7 @@ class Poster(context: Context) {
         m.marks.forEachIndexed { i, mark ->
             val f = i.toFloat()
             val done = m.at != null && f <= m.at
-            c.drawCircle(x(f), y(f), 9.5f * big, fill(if (done) ink else ground))
+            c.drawCircle(x(f), y(f), 9.5f * big, if (done) fill(ink) else if (open) hole() else fill(ground))
             c.drawCircle(x(f), y(f), 9.5f * big, line(ink, 2f))
             label(mark, f, if (done) ground else ink)
         }
@@ -244,6 +247,8 @@ class Poster(context: Context) {
         return x + p.measureText(fits)
     }
 
+    /** Rubs out the orbit inside a stop, so that the wallpaper shows there too. */
+    private fun hole() = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
     private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     private fun line(color: Int, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color; strokeWidth = w; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
