@@ -80,22 +80,41 @@ weather is the picture, and a satellite circles it as the day goes by. Install i
 
 ## TV Home Panel (`tvhome/`)
 
-Covers the ad banner on Robert's **Google TV** home screen with a drawing of Los Angeles that holds the weather,
-his calendar, the next Bengals game and the Denon's sound mode. He chose "Griffith at dusk" on 2026-12-31. Google's
-suggestions stay, because he likes them. Install it with `..\random-projects\google-tv\tv.cmd on`, `.\deploy-tv.ps1`, then `tv.cmd off`.
+Replaces the look of Robert's **Google TV** home screen with a rainy Los Angeles **drive-in** (his choice, 2026-12-31).
+The highlighted suggestion plays on the big screen, the next three on the screens behind it, his apps are the lamps, and
+the yellow sign holds the time, weather, calendar, Bengals and the Denon's sound mode. Google's suggestions stay, because
+he likes them; the ads never show. Install it with `..\random-projects\google-tv\tv.cmd on`, `.\deploy-tv.ps1`, then `tv.cmd off`.
 
-- It is an accessibility service, because only that can draw over Google's home screen, read where the ad is, and
-  catch a remote button. Google scrambles its ids, so `HomeScreen.kt` goes by words, shapes and places. If Google
-  redesigns the page the panel simply does not appear: read the new layout with `uiautomator dump` and fix the tests first.
-- Pressing down from the tabs would land on the ad, which then fills the screen. The service moves the highlight to
-  the first suggestion instead, and up from there goes Home.
+- Google's page **keeps running underneath**, and the remote still works it. This is an accessibility service that
+  covers the page, follows its highlight, and takes pictures of the covered window. Never cover it with an activity:
+  the page would stop.
+- `DriveIn.kt`, `Sign.kt`, `HomeScreen.kt` and `Board.kt` are pure and tested. Google scrambles its ids, so they go by
+  words, shapes and places. If Google redesigns the page, the drive-in does not appear: read the new layout with
+  `uiautomator dump` and fix the tests first.
+- **Two fallbacks.** No pictures or no scene: the older panel (`Panel.kt`, `Scene.kt`) covers only the ad. Any other
+  page of Google's: nothing is covered. The Home button gives the drive-in another try.
+- **Never read the page on the main thread, or make a typeface while drawing.** Both take longer than a frame: together
+  they took moves from 16 ms a frame to 250. Check with `dumpsys gfxinfo com.shieldrj.tvhome.debug`.
+- **Only cut pictures from a page that is still.** Google slides rows without saying so, and Android remembers the old
+  places. `Projector.shoot` reads the page fresh before and after each picture and drops it if anything moved.
+- Google writes white titles over its large picture, and greys its rows to 167/255 while the menu is highlighted.
+  `Projector` undoes both. App icons are kept in the app's own `files/apps`; film pictures stay in memory.
+- The scene is five picture layers rendered in Blender. `LotView` adds the light of the screens to the wet ground in a
+  shader, from the average colors of what is playing. The scripts are in the private `random-projects/google-tv/drive-in`.
 - The Crunchyroll button switches the Denon between Dolby and stereo. The app learns the button the first time it is
   pressed, by seeing Crunchyroll open. Clearing the app's data makes it learn again.
 - `Agenda`, `Alerts`, `Bengals`, `Data` and `Weather` are My Day's files, copied at build time. A change there needs
   `deploy-phone.ps1` **and** `deploy-tv.ps1`.
 - The TV cannot tell where it is. `tv.place` in `local.properties` (not in git) says, to two decimals.
-- `Scene.kt` draws by the real height of the sun. `PreviewActivity` shows made-up days: `adb shell am start -n
-  com.shieldrj.tvhome.debug/com.shieldrj.tvhome.PreviewActivity -e page 1`.
+- `Scene.kt` draws the older panel by the real height of the sun. `PreviewActivity` shows made-up days on it: `adb shell am
+  start -n com.shieldrj.tvhome.debug/com.shieldrj.tvhome.PreviewActivity -e page 1`.
+
+**Credits for the drive-in scene.** Keep these: the license asks for them. Car models from Sketchfab, all
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), rendered in new paint and light: Honda Accord 2008, Honda Accord
+2019 and Ford Mustang 1965 by David_Holiday; Saab 9-5 by blendffnike; Chevrolet Bel Air 1957 by miguelangelo2k; Ford Country
+Sedan 1962 by Dodocaedro; Buick Special 1955 by robinmikart; Oldsmobile Cutlass 1971 by barbo-autos; Buick Skylark 1953 by
+everhard; Cadillac Eldorado by savelliy07. Asphalt from Poly Haven (CC0). Fonts: Archivo (SIL Open Font License 1.1) and
+Yellowtail (Apache License 2.0).
 
 ## Architecture
 
