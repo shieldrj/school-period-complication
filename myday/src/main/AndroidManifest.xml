@@ -33,6 +33,10 @@
             </intent-filter>
         </activity>
 
+        <!-- Its own task, so that opening the weather never lands on the setup page. -->
+        <activity android:name=".WeatherActivity" android:exported="false" android:label="Weather"
+            android:launchMode="singleTask" android:taskAffinity="com.shieldrj.myday.weather" />
+
         <receiver android:name=".CardProvider" android:exported="false" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

@@ -9,7 +9,6 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.provider.CalendarContract
 import android.util.Log
@@ -95,7 +94,7 @@ object Card {
         val events = data.events(now)
         val moment = Moment.of(now.atZone(zone), events, data.game(), hour)
         val today = now.atZone(zone).toLocalDate()
-        val sky = hour?.let { SkyNow(it.temp, it.words, it.sky, it.day, weather.high(today, zone, data.highSoFar(today)), weather.low(now, zone)) }
+        val sky = hour?.let { SkyNow(it.temp, it.words, it.sky, it.day, weather.high(today, zone, data.highSoFar(today)), weather.low(now, zone), alert = !data.alerts(now).isNullOrEmpty()) }
         val lines = Agenda.lines(events, now, zone)
         val air = data.air()?.takeIf { it.isFreshEnoughForComplication(now.toEpochMilli()) }
         val foot = listOf(
@@ -125,7 +124,7 @@ object Card {
             setImageViewBitmap(R.id.poster, poster)
             setContentDescription(
                 R.id.poster,
-                listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }).joinToString(". ")
+                listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }, if (sky?.alert == true) "Weather warning in effect" else null).joinToString(". ")
             )
             val rows = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
             val shownLines = if (calendar) lines else listOf(Line("", "Tap the poster to finish setup", "", null))
@@ -142,7 +141,7 @@ object Card {
                 setTextViewText(view, foot[i])
                 setTextViewTextSize(view, dp, 13f * k)
             }
-            val weather = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=weather"))
+            val weather = Intent(context, WeatherActivity::class.java)
             open(context, R.id.tapSky, 2, weather)
             open(context, R.id.tapSkyWords, 2, weather)
             open(context, R.id.rain, 2, weather)

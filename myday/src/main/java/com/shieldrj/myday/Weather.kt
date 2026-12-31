@@ -10,7 +10,10 @@ import java.time.ZoneId
 
 enum class Sky { CLEAR, PARTLY, CLOUDY, RAIN, STORM, SNOW, FOG, WIND }
 
-data class Hour(val start: Instant, val temp: Int, val sky: Sky, val words: String, val day: Boolean, val rain: Int)
+data class Hour(val start: Instant, val temp: Int, val sky: Sky, val words: String, val day: Boolean, val rain: Int, val wind: String = "")
+
+/** One line of the week. */
+data class Day(val date: LocalDate, val sky: Sky, val words: String, val high: Int, val low: Int, val rain: Int)
 
 data class Weather(val hours: List<Hour>, val fetched: Instant) {
 
@@ -31,19 +34,39 @@ data class Weather(val hours: List<Hour>, val fetched: Instant) {
     fun rain(now: Instant): Int? =
         hours.filter { it.start.plusSeconds(3600) > now && it.start < now.plusSeconds(12 * 3600) }.maxOfOrNull { it.rain }
 
+    /** The next [n] hours, this one first. */
+    fun next(now: Instant, n: Int): List<Hour> = hours.filter { it.start.plusSeconds(3600) > now }.take(n)
+
+    /** The days after today that the forecast covers in full. The last one is cut off part way, so it is left out. */
+    fun week(today: LocalDate, zone: ZoneId): List<Day> = hours.groupBy { it.start.atZone(zone).toLocalDate() }
+        .filter { (date, all) -> date > today && all.last().start.atZone(zone).hour == 23 }
+        .map { (date, all) ->
+            val light = all.filter { it.day }.ifEmpty { all }
+            // Rain before dawn belongs to the night before, not beside a sunny day.
+            val awake = all.filter { it.start.atZone(zone).hour >= 6 }
+            val wettest = light.maxBy { it.rain }
+            // A likely wet day is shown wet. Otherwise it looks the way most of its daylight does.
+            val usual = light.groupBy { it.sky }.maxBy { it.value.size }.value
+            val face = if (wettest.rain >= 50) wettest else usual.groupBy { it.words }.maxBy { it.value.size }.value.first()
+            Day(date, face.sky, face.words, all.maxOf { it.temp }, all.minOf { it.temp }, awake.maxOf { it.rain })
+        }
+
     companion object {
         fun parse(json: JSONObject, fetched: Instant): Weather {
             val periods = json.getJSONObject("properties").getJSONArray("periods")
             return Weather(
                 (0 until periods.length()).map(periods::getJSONObject).map {
                     val words = it.optString("shortForecast")
+                    val sky = sky(it.optString("icon"), words)
                     Hour(
                         start = OffsetDateTime.parse(it.getString("startTime")).toInstant(),
                         temp = it.getInt("temperature"),
-                        sky = sky(it.optString("icon"), words),
-                        words = plain(words),
+                        sky = sky,
+                        // The icon often shows thunder that the words leave out.
+                        words = if (sky == Sky.STORM && "rain" in plain(words).lowercase()) "Rain and thunder" else plain(words),
                         day = it.optBoolean("isDaytime", true),
-                        rain = it.optJSONObject("probabilityOfPrecipitation")?.optInt("value") ?: 0
+                        rain = it.optJSONObject("probabilityOfPrecipitation")?.optInt("value") ?: 0,
+                        wind = "${it.optString("windSpeed")} ${it.optString("windDirection")}".trim()
                     )
                 },
                 fetched

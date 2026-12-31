@@ -161,6 +161,58 @@ class MyDayTest {
         assertNull("too old to trust", w.at(at("2026-12-31T09:00")))
     }
 
+    @Test fun `the week skips today and the day that is cut off`() {
+        // From 9 PM Wednesday to noon Saturday: only Thursday and Friday are whole.
+        val hours = (0 until 64).map { i ->
+            val t = LocalDateTime.parse("2026-12-30T21:00").plusHours(i.toLong())
+            val wet = t.dayOfMonth == 31 && t.hour == 15
+            Hour(t.atZone(la).toInstant(), 50 + t.hour, if (wet) Sky.RAIN else Sky.CLOUDY, if (wet) "Rain" else "Cloudy", t.hour in 6..17, if (wet) 80 else 5)
+        }
+        val w = Weather(hours, at("2026-12-30T21:05"))
+        val week = w.week(LocalDateTime.parse("2026-12-30T21:05").toLocalDate(), la)
+        assertEquals(listOf("2026-12-31", "2027-01-01"), week.map { "${it.date}" })
+        assertEquals(listOf(Sky.RAIN, Sky.CLOUDY), week.map { it.sky })
+        assertEquals(listOf(73, 50, 80), week[0].let { listOf(it.high, it.low, it.rain) })
+        val dawn = Weather(hours.map { if (it.start == at("2027-01-01T03:00")) it.copy(rain = 90) else it }, w.fetched)
+        assertEquals("rain before dawn is not the day's", 5, dawn.week(LocalDateTime.parse("2026-12-30T21:05").toLocalDate(), la)[1].rain)
+        assertEquals("this hour comes first", 71, w.next(at("2026-12-30T21:30"), 24).first().temp)
+    }
+
+    @Test fun `thunder in the icon is in the words too`() {
+        fun words(icon: String, said: String) = Weather.parse(JSONObject("""{"properties":{"periods":[
+            {"startTime":"2026-12-30T22:00:00-08:00","temperature":58,"icon":"x/land/night/$icon,100","shortForecast":"$said","windSpeed":"15 mph","windDirection":"S"}]}}"""), Instant.EPOCH).hours.single()
+        assertEquals("Rain and thunder", words("tsra", "Light Rain").words)
+        assertEquals("Thunderstorms", words("tsra", "Showers And Thunderstorms").words)
+        assertEquals("Light rain", words("rain", "Light Rain").words)
+        assertEquals("15 mph S", words("rain", "Light Rain").wind)
+    }
+
+    private fun alert(event: String, severity: String, onset: String, ends: String?, urgency: String = "Expected", type: String = "Alert") =
+        """{"properties":{"event":"$event","severity":"$severity","urgency":"$urgency","status":"Actual","messageType":"$type",
+        "onset":"$onset:00-08:00","ends":${ends?.let { "\"$it:00-08:00\"" }},"expires":"2026-12-30T22:00:00-08:00","description":"Text.","instruction":null}}"""
+
+    @Test fun `warnings are the ones still in force, the worst first`() {
+        val now = at("2026-12-30T21:40")
+        fun parse(vararg a: String) = Alert.parse(JSONObject("""{"features":[${a.joinToString(",")}]}"""), now)
+        val found = parse(
+            alert("Wind Advisory", "Moderate", "2026-12-31T14:00", "2027-01-02T03:30"),
+            alert("Flood Watch", "Severe", "2026-12-30T14:00", "2027-01-02T04:00"),
+            alert("Flash Flood Warning", "Severe", "2026-12-30T21:00", "2026-12-31T01:00"),
+            alert("Winter Storm Watch", "Severe", "2026-12-31T16:00", "2027-01-02T10:00", urgency = "Past"),
+            alert("High Surf Advisory", "Minor", "2026-12-30T01:00", "2026-12-30T20:00"),
+            alert("Frost Advisory", "Minor", "2026-12-30T01:00", "2026-12-31T20:00", type = "Cancel"),
+            alert("Special Weather Statement", "Moderate", "2026-12-30T21:34", null)
+        )
+        assertEquals(listOf("Flash Flood Warning", "Flood Watch", "Special Weather Statement", "Wind Advisory"), found.map { it.event })
+        assertEquals(listOf("Until Thu 1 AM", "Until Sat 4 AM", "Until 10 PM", "Starts Thu 2 PM, ends Sat 3:30 AM"), found.map { it.time(now, la) })
+        assertEquals("nothing out is an empty list", 0, parse().size)
+    }
+
+    @Test fun `a warning's text reads as paragraphs`() = assertEquals(
+        "What: South winds 15 to 30 mph expected.\n\nAdditional details:\n- Limbs may fall.\n- Expect outages.\n\nUse extra caution. Stay in.",
+        Alert.readable("* WHAT...South winds 15 to 30 mph\nexpected.\n\n* ADDITIONAL DETAILS...\n- Limbs may\nfall.\n- Expect outages.\n\nUse extra caution.\nStay in.")
+    )
+
     @Test fun `the tank reads like the dashboard`() {
         assertEquals("54 mi", Data.tankWords(54, 130))
         assertEquals("on E", Data.tankWords(0, 70))

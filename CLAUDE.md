@@ -55,6 +55,10 @@ weather is the picture, and a satellite circles it as the day goes by. Install i
 - The poster is a picture because a home screen will not load an app's own fonts.
 - One UI lays a card out larger than its space and shrinks it. Size everything by the width it reports.
 - The minute alarm is `RTC`, not `RTC_WAKEUP`: it must never wake the phone.
+- Tapping the weather opens `WeatherActivity`: warnings, 24 hours, the week, and a Google button, which
+  Robert wants kept. It opens the Google app's weather results. Google keeps its real weather screen to its own app.
+- `Alerts.kt` skips warnings marked "Past", which stay in the feed after they are replaced. Never show "no
+  warnings" unless a check succeeded; the screen says when the last check was if it is over 30 minutes old.
 - Weather is from api.weather.gov (no key). The tank comes from the Civic app's `TankProvider`, which answers
   only apps signed with the same key.
 - **This repo is public.** No screenshot of the real card, no event names, no location in a log.
