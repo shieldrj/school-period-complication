@@ -63,6 +63,14 @@ class Data(private val context: Context) {
         prefs.getString("weather", null)?.let { Weather.parse(JSONObject(it), Instant.ofEpochMilli(prefs.getLong("weatherAt", 0))) }
     }.getOrNull()
 
+    /** The warnings where he is. Null when they have never been checked, which is not the same as none. */
+    fun alerts(now: Instant): List<Alert>? = runCatching { prefs.getString("alerts", null)?.let { Alert.parse(JSONObject(it), now) } }.getOrNull()
+
+    fun alertsChecked(): Instant = Instant.ofEpochMilli(prefs.getLong("alertsAt", 0))
+
+    /** The nearest town the Weather Service names for his forecast square. */
+    fun town(): String? = prefs.getString("town", null)
+
     fun game(): Game? = runCatching { prefs.getString("game", null)?.let { Game.parse(JSONObject(it)) } }.getOrNull()
 
     fun air(): AirQualityReading? = AirQualityCache.load(context)
@@ -85,8 +93,18 @@ class Data(private val context: Context) {
     suspend fun fetch(now: Instant): Boolean = coroutineScope {
         listOf(
             async { if (due("weather", weatherEvery(now), now)) fetchWeather(now) else false },
+            async { if (due("alerts", Duration.ofMinutes(10), now)) fetchAlerts(now) else false },
             async { if (due("game", gameEvery(now), now)) fetchGame(now) else false },
             async { if (BuildConfig.AIR_TOKEN.isNotEmpty() && due("air", Duration.ofMinutes(15), now)) fetchAir(now) else false }
+        ).awaitAll().any { it }
+    }
+
+    /** For the weather screen: the forecast and the warnings, unless they were asked for moments ago. */
+    suspend fun fetchSky(now: Instant): Boolean = coroutineScope {
+        val every = Duration.ofMinutes(2)
+        listOf(
+            async { if (due("weather", every, now)) fetchWeather(now) else false },
+            async { if (due("alerts", every, now)) fetchAlerts(now) else false }
         ).awaitAll().any { it }
     }
 
@@ -99,7 +117,7 @@ class Data(private val context: Context) {
     }
 
     /** Forgets when things were last tried, so the next [fetch] asks for everything. */
-    fun askAgain() = prefs.edit().remove("tried-weather").remove("tried-game").remove("tried-air").apply()
+    fun askAgain() = prefs.edit().remove("tried-weather").remove("tried-alerts").remove("tried-game").remove("tried-air").apply()
 
     private fun weatherEvery(now: Instant) = Duration.ofMinutes(if (weather()?.at(now) == null) 2 else 30)
 
@@ -116,15 +134,25 @@ class Data(private val context: Context) {
     private suspend fun fetchWeather(now: Instant): Boolean {
         val here = place() ?: return false
         // The forecast square changes only when he does, so its address is kept.
-        val grid = if (prefs.getString("gridFor", null) == here) prefs.getString("grid", null) else null
-        val url = grid ?: json("https://api.weather.gov/points/$here")?.getJSONObject("properties")?.getString("forecastHourly") ?: return false
+        val known = prefs.getString("gridFor", null) == here && town() != null
+        val point = if (known) null else json("https://api.weather.gov/points/$here")?.optJSONObject("properties") ?: return false
+        val url = (if (point == null) prefs.getString("grid", null) else point.optString("forecastHourly").ifEmpty { null }) ?: return false
+        val town = if (point == null) town() else point.optJSONObject("relativeLocation")?.optJSONObject("properties")?.optString("city").orEmpty()
         val forecast = json(url) ?: return false
         val fresh = runCatching { Weather.parse(forecast, now) }.getOrNull()?.takeIf { it.hours.isNotEmpty() } ?: return false
         val zone = ZoneId.systemDefault()
         val today = now.atZone(zone).toLocalDate()
-        prefs.edit().putString("gridFor", here).putString("grid", url)
+        prefs.edit().putString("gridFor", here).putString("grid", url).putString("town", town)
             .putString("weather", forecast.toString()).putLong("weatherAt", now.toEpochMilli())
             .putString("highDay", "$today").putInt("high", fresh.high(today, zone, highSoFar(today)) ?: 0).apply()
+        return true
+    }
+
+    private suspend fun fetchAlerts(now: Instant): Boolean {
+        val here = place() ?: return false
+        val found = json("https://api.weather.gov/alerts/active?point=$here") ?: return false
+        if (runCatching { Alert.parse(found, now) }.isFailure) return false
+        prefs.edit().putString("alerts", found.toString()).putLong("alertsAt", now.toEpochMilli()).apply()
         return true
     }
 

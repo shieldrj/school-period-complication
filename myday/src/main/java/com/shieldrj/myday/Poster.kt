@@ -15,7 +15,7 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /** What the poster says about the weather. */
-data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?)
+data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?, val alert: Boolean = false)
 
 /** Draws the picture at the top of the card. All places are on a 342 x 200 sheet, scaled to fit. */
 class Poster(context: Context) {
@@ -23,22 +23,45 @@ class Poster(context: Context) {
     private val bold: Typeface = context.resources.getFont(R.font.golos_bold)
     private val semi: Typeface = context.resources.getFont(R.font.golos_semibold)
 
-    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265): Bitmap {
+    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265): Bitmap = sheet(m, sky, width) { c, ink ->
+        plus(c, ink)
+        val lines = if (sky == null) listOf("No weather yet", "") else listOf("${sky.temp}° ${sky.words}", range(sky))
+        words(c, m, lines, sky?.alert == true, ink)
+    }
+
+    /** The top of the weather screen: the same picture, with the satellite going around the day's 24 hours. */
+    fun forecast(top: String, hour: Float, sky: SkyNow, lines: List<String>, width: Int): Bitmap {
+        val m = Moment(theme(sky), top, "${sky.temp}°", sky.words, range(sky), HOURS, hour / 3f)
+        return sheet(m, sky, width) { c, ink -> words(c, m, lines, false, ink) }
+    }
+
+    /** One small picture of the sky, for the lists on the weather screen. */
+    fun icon(sky: Sky, day: Boolean, size: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        c.scale(size / 84f, size / 84f)
+        c.translate(42f - CX, 42f - CY)
+        weather(c, SkyNow(0, "", sky, day, null, null), BLACK, Theme.RED)
+        return bitmap
+    }
+
+    private fun range(sky: SkyNow) = listOfNotNull(sky.high?.let { "High $it°" }, sky.low?.let { "Low $it°" }).joinToString("  ")
+
+    private fun sheet(m: Moment, sky: SkyNow?, width: Int, rest: (Canvas, Int) -> Unit): Bitmap {
         val k = width / W
         val bitmap = Bitmap.createBitmap(width, (H * k).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
         c.scale(k, k)
-        val ground = when (m.theme) { Theme.RED -> RED; Theme.NIGHT -> NAVY; Theme.RAIN -> TEAL; Theme.GAME -> ORANGE }
+        val ground = ground(m.theme)
         val ink = if (m.theme == Theme.GAME) BLACK else CREAM
         c.drawColor(ground)
         c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, H); lineTo(W, H); close() }, fill(0x21000000))
         orbit(c, m, sky, ground, ink)
-        plus(c, ink)
-        words(c, m, sky, ink)
+        rest(c, ink)
         return bitmap
     }
 
-    private fun words(c: Canvas, m: Moment, sky: SkyNow?, ink: Int) {
+    private fun words(c: Canvas, m: Moment, lines: List<String>, alert: Boolean, ink: Int) {
         text(c, m.top, 18f, 34f, semi, 15f, ink, 250f)
         val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; color = ink; textSize = 40f }
         while (big.measureText(m.big) > 150f) big.textSize -= 1f
@@ -46,13 +69,18 @@ class Poster(context: Context) {
         text(c, m.first, 18f, 104f, semi, 14f, ink, 154f)
         text(c, m.second, 18f, 122f, semi, 14f, ink, 154f)
         c.drawRect(18f, 133f, 168f, 136f, fill(ink))
-        if (sky == null) {
-            text(c, "No weather yet", 18f, 157f, semi, 14f, ink, 154f)
-        } else {
-            text(c, "${sky.temp}° ${sky.words}", 18f, 157f, semi, 14f, ink, 154f)
-            val range = listOfNotNull(sky.high?.let { "High $it°" }, sky.low?.let { "Low $it°" }).joinToString("  ")
-            text(c, range, 18f, 176f, semi, 14f, ink, 154f)
-        }
+        val end = text(c, lines[0], 18f, 157f, semi, 14f, ink, if (alert) 132f else 154f)
+        text(c, lines[1], 18f, 176f, semi, 14f, ink, 154f)
+        if (alert) warning(c, end + 14f, 152f)
+    }
+
+    /** A yellow triangle after the weather when the Weather Service has a warning out. */
+    private fun warning(c: Canvas, x: Float, y: Float) {
+        val sign = Path().apply { moveTo(x, y - 7f); lineTo(x + 8f, y + 6.5f); lineTo(x - 8f, y + 6.5f); close() }
+        c.drawPath(sign, line(BLACK, 4f))
+        c.drawPath(sign, fill(YELLOW))
+        c.drawLine(x, y - 2f, x, y + 1.8f, line(BLACK, 1.8f))
+        c.drawCircle(x, y + 4.4f, 1.1f, fill(BLACK))
     }
 
     private fun plus(c: Canvas, ink: Int) {
@@ -197,10 +225,12 @@ class Poster(context: Context) {
         return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
     }
 
-    private fun text(c: Canvas, s: String, x: Float, y: Float, face: Typeface, size: Float, ink: Int, room: Float) {
+    private fun text(c: Canvas, s: String, x: Float, y: Float, face: Typeface, size: Float, ink: Int, room: Float): Float {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; color = ink }
         while (p.measureText(s) > room && p.textSize > size - 2f) p.textSize -= 0.5f
-        c.drawText(TextUtils.ellipsize(s, p, room, TextUtils.TruncateAt.END).toString(), x, y, p)
+        val fits = TextUtils.ellipsize(s, p, room, TextUtils.TruncateAt.END).toString()
+        c.drawText(fits, x, y, p)
+        return x + p.measureText(fits)
     }
 
     private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
@@ -211,6 +241,11 @@ class Poster(context: Context) {
     companion object {
         const val W = 342f
         const val H = 200f
+        private val HOURS = listOf("12a", "3", "6", "9", "12p", "3", "6", "9")
+
+        fun theme(sky: SkyNow) = if (sky.sky == Sky.RAIN || sky.sky == Sky.STORM) Theme.RAIN else if (sky.day) Theme.RED else Theme.NIGHT
+        fun ground(theme: Theme) = when (theme) { Theme.RED -> RED; Theme.NIGHT -> NAVY; Theme.RAIN -> TEAL; Theme.GAME -> ORANGE }
+
         private const val CX = 250f
         private const val CY = 121f
         private const val ORBIT = 66f
