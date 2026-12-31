@@ -167,8 +167,21 @@ class MyDayTest {
         assertEquals("Light rain", w.at(now)!!.words)
         assertEquals("the day was warmer earlier", 68, w.high(now.atZone(la).toLocalDate(), la, 68))
         assertEquals(54, w.low(now, la))
-        assertEquals(77, w.rain(now))
+        assertEquals("Rain 77% now", w.rain(now, la))
         assertNull("too old to trust", w.at(at("2026-12-31T09:00")))
+    }
+
+    @Test fun `the rain on the card is this hour, or says when`() {
+        val start = at("2026-12-31T12:00")
+        fun rain(vararg chance: Int) = Weather(chance.mapIndexed { i, c -> Hour(start.plusSeconds(i * 3600L), 60, Sky.CLOUDY, "", true, c) }, start).rain(start.plusSeconds(600), la)
+        // The weather screen says 93% this hour, so the card must not say 100%.
+        assertEquals("Rain 93% now", rain(93, 96, 100, 100))
+        assertEquals("Rain 60% 2 PM", rain(0, 20, 60, 60))
+        assertEquals("Rain 80% 3 PM", rain(30, 40, 50, 80))
+        assertEquals("Rain 20% now", rain(20, 20, 10))
+        assertEquals("Rain 3%", rain(0, 3, 0))
+        assertEquals("Rain 0%", rain(0, 0))
+        assertEquals(null, rain())
     }
 
     @Test fun `the week skips today and the day that is cut off`() {

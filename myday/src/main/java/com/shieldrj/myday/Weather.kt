@@ -5,6 +5,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
@@ -84,9 +86,21 @@ data class Weather(val hours: List<Hour>, val fetched: Instant, val source: Stri
         return hours.filter { it.start.plusSeconds(3600) > now && it.start < end }.minOfOrNull { it.temp }
     }
 
-    /** The best chance of rain in the next twelve hours. */
-    fun rain(now: Instant): Int? =
-        hours.filter { it.start.plusSeconds(3600) > now && it.start < now.plusSeconds(12 * 3600) }.maxOfOrNull { it.rain }
+    /**
+     * The chance of rain this hour, the same number the weather screen shows. When it is dry now and rain is
+     * coming in the next twelve hours, the first of the likeliest hours, by name.
+     */
+    fun rain(now: Instant, zone: ZoneId): String? {
+        val soon = hours.filter { it.start.plusSeconds(3600) > now && it.start < now.plusSeconds(12 * 3600) }
+        val first = soon.firstOrNull() ?: return null
+        val peak = soon.maxBy { it.rain }
+        val here = first.start <= now
+        return when {
+            here && (first.rain >= 50 || first.rain == peak.rain && peak.rain >= 10) -> "Rain ${first.rain}% now"
+            peak.rain < 10 -> "Rain ${peak.rain}%"
+            else -> "Rain ${peak.rain}% ${peak.start.atZone(zone).format(HOUR)}"
+        }
+    }
 
     /** The next [n] hours, this one first. */
     fun next(now: Instant, n: Int): List<Hour> = hours.filter { it.start.plusSeconds(3600) > now }.take(n)
@@ -106,6 +120,8 @@ data class Weather(val hours: List<Hour>, val fetched: Instant, val source: Stri
         }
 
     companion object {
+        private val HOUR = DateTimeFormatter.ofPattern("h a", Locale.US)
+
         fun parse(json: JSONObject, fetched: Instant): Weather {
             if (json.has("hourly")) return world(json.getJSONObject("hourly"), fetched)
             val periods = json.getJSONObject("properties").getJSONArray("periods")

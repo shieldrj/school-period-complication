@@ -27,9 +27,8 @@ class Poster(context: Context) {
 
     /** [open] leaves the ground out, for a card that sits on the [Mountains] wallpaper. */
     fun draw(m: Moment, sky: SkyNow?, width: Int = 1265, short: Boolean = false, open: Boolean = false): Bitmap = sheet(m, sky, width, short, open) { c, ink ->
-        plus(c, ink)
         val lines = if (sky == null) listOf("No weather yet", "") else listOf("${sky.temp}° ${sky.words}", range(sky))
-        words(c, m, lines, if (sky?.alert == true) "!" else if (sky?.unsure == true) "?" else null, ink, if (short) SHORT else TALL)
+        words(c, m, lines, if (sky?.alert == true) "!" else if (sky?.unsure == true) "?" else null, ink, if (short) SHORT else TALL, wide = open, plus = true)
     }
 
     /** The top of the weather screen: the same picture, with the satellite going around the day's 24 hours. */
@@ -60,7 +59,10 @@ class Poster(context: Context) {
         if (!open) c.drawColor(ground)
         if (!open) c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, height(short)); lineTo(W, height(short)); close() }, fill(0x21000000))
         c.save()
-        if (short) { c.translate(236f - CX * SMALL, 77f - CY * SMALL); c.scale(SMALL, SMALL) }
+        val size = if (short) (if (open) 0.82f else SMALL) else 1f
+        // An open card is as wide as the row of icons, so the orbit goes to its right edge.
+        c.translate((if (open) W - 2f - (ORBIT + 22f) * size else if (short) 236f else CX) - CX * size, (if (short) 77f else CY) - CY * size)
+        c.scale(size, size)
         // The stops shrink less than the circle, so that their letters stay readable.
         orbit(c, m, sky, ground, ink, if (short) 1.25f else 1f, open)
         c.restore()
@@ -68,16 +70,21 @@ class Poster(context: Context) {
         return bitmap
     }
 
-    private fun words(c: Canvas, m: Moment, lines: List<String>, sign: String?, ink: Int, y: FloatArray) {
-        text(c, m.top, 18f, y[0], semi, 15f, ink, 250f)
-        val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; color = ink; textSize = 40f }
-        while (big.measureText(m.big) > 150f) big.textSize -= 1f
-        c.drawText(m.big, 17f, y[1], big)
-        text(c, m.first, 18f, y[2], semi, 14f, ink, 154f)
-        text(c, m.second, 18f, y[3], semi, 14f, ink, 154f)
-        c.drawRect(18f, y[4], 168f, y[4] + 3f, fill(ink))
-        val end = text(c, lines[0], 18f, y[5], semi, 14f, ink, if (sign != null) 132f else 154f)
-        text(c, lines[1], 18f, y[6], semi, 14f, ink, 154f)
+    private fun words(c: Canvas, m: Moment, lines: List<String>, sign: String?, ink: Int, y: FloatArray, wide: Boolean = false, plus: Boolean = false) {
+        val x = if (wide) EDGE else 18f
+        val room = if (wide) 180f else 154f
+        val top = if (wide) y[0] - 4f else y[0]
+        val date = text(c, m.top, x, top, semi, 15f, ink, room - 26f)
+        // Beside the date, where a new event belongs, and away from the orbit.
+        if (plus) plus(c, date + 17f, top - 5.2f, ink)
+        val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; color = ink; textSize = if (wide) 44f else 40f }
+        while (big.measureText(m.big) > room - 4f) big.textSize -= 1f
+        c.drawText(m.big, x - 1f, y[1], big)
+        text(c, m.first, x, y[2], semi, 14f, ink, room)
+        text(c, m.second, x, y[3], semi, 14f, ink, room)
+        c.drawRect(x, y[4], x + room - 4f, y[4] + 3f, fill(ink))
+        val end = text(c, lines[0], x, y[5], semi, 14f, ink, if (sign != null) room - 22f else room)
+        text(c, lines[1], x, y[6], semi, 14f, ink, room)
         if (sign != null) warning(c, end + 14f, y[5] - 5f, sign == "?")
     }
 
@@ -96,13 +103,11 @@ class Poster(context: Context) {
         c.drawCircle(x, y + 4.4f, 1.1f, fill(BLACK))
     }
 
-    private fun plus(c: Canvas, ink: Int) {
-        val dark = ink == BLACK
-        c.drawCircle(307f, 29f, 17f, fill(BLACK))
-        val p = line(CREAM, 2.6f)
-        c.drawLine(300f, 29f, 314f, 29f, p)
-        c.drawLine(307f, 22f, 307f, 36f, p)
-        if (dark) c.drawCircle(307f, 29f, 17f, line(BLACK, 1f))
+    private fun plus(c: Canvas, x: Float, y: Float, ink: Int) {
+        c.drawCircle(x, y, 9.5f, line(ink, 1.8f))
+        val p = line(ink, 2f)
+        c.drawLine(x - 4.5f, y, x + 4.5f, y, p)
+        c.drawLine(x, y - 4.5f, x, y + 4.5f, p)
     }
 
     private fun orbit(c: Canvas, m: Moment, sky: SkyNow?, ground: Int, ink: Int, big: Float, open: Boolean) {
@@ -257,6 +262,8 @@ class Poster(context: Context) {
     companion object {
         const val W = 342f
         const val H = 200f
+        /** Where an open card's words begin. */
+        const val EDGE = 1f
         /** The picture's height on a card only three rows tall. */
         private const val SHORT_H = 152f
         private const val SMALL = 0.74f
