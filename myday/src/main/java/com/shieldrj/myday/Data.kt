@@ -63,6 +63,21 @@ class Data(private val context: Context) {
         prefs.getString("weather", null)?.let { Weather.parse(JSONObject(it), Instant.ofEpochMilli(prefs.getLong("weatherAt", 0))) }
     }.getOrNull()
 
+    fun reading(): Reading? = runCatching {
+        prefs.getString("reading", null)?.let { Reading.parse(JSONObject(it), prefs.getString("readingPlace", "").orEmpty()) }
+    }.getOrNull()
+
+    /** The weather as the pictures want it. The day's high and low must take in what it is now. */
+    fun sky(weather: Weather, hour: Hour, now: Instant, zone: ZoneId): SkyNow {
+        val today = now.atZone(zone).toLocalDate()
+        return SkyNow(
+            hour.temp, hour.words, hour.sky, hour.day,
+            high = weather.high(today, zone, highSoFar(today))?.let { maxOf(it, hour.temp) },
+            low = weather.low(now, zone)?.let { minOf(it, hour.temp) },
+            alert = !alerts(now).isNullOrEmpty()
+        )
+    }
+
     /** The warnings where he is. Null when they have never been checked, which is not the same as none. */
     fun alerts(now: Instant): List<Alert>? = runCatching { prefs.getString("alerts", null)?.let { Alert.parse(JSONObject(it), now) } }.getOrNull()
 
@@ -93,6 +108,7 @@ class Data(private val context: Context) {
     suspend fun fetch(now: Instant): Boolean = coroutineScope {
         listOf(
             async { if (due("weather", weatherEvery(now), now)) fetchWeather(now) else false },
+            async { if (due("station", Duration.ofMinutes(10), now)) fetchReading(now) else false },
             async { if (due("alerts", Duration.ofMinutes(10), now)) fetchAlerts(now) else false },
             async { if (due("game", gameEvery(now), now)) fetchGame(now) else false },
             async { if (BuildConfig.AIR_TOKEN.isNotEmpty() && due("air", Duration.ofMinutes(15), now)) fetchAir(now) else false }
@@ -104,6 +120,7 @@ class Data(private val context: Context) {
         val every = Duration.ofMinutes(2)
         listOf(
             async { if (due("weather", every, now)) fetchWeather(now) else false },
+            async { if (due("station", every, now)) fetchReading(now) else false },
             async { if (due("alerts", every, now)) fetchAlerts(now) else false }
         ).awaitAll().any { it }
     }
@@ -117,7 +134,7 @@ class Data(private val context: Context) {
     }
 
     /** Forgets when things were last tried, so the next [fetch] asks for everything. */
-    fun askAgain() = prefs.edit().remove("tried-weather").remove("tried-alerts").remove("tried-game").remove("tried-air").apply()
+    fun askAgain() = prefs.edit().remove("tried-weather").remove("tried-alerts").remove("tried-station").remove("tried-game").remove("tried-air").apply()
 
     private fun weatherEvery(now: Instant) = Duration.ofMinutes(if (weather()?.at(now) == null) 2 else 30)
 
@@ -146,6 +163,26 @@ class Data(private val context: Context) {
             .putString("weather", forecast.toString()).putLong("weatherAt", now.toEpochMilli())
             .putString("highDay", "$today").putInt("high", fresh.high(today, zone, highSoFar(today)) ?: 0).apply()
         return true
+    }
+
+    /** The nearest station with something to say. Beyond [NEAR] meters the hills make it another place's weather. */
+    private suspend fun fetchReading(now: Instant): Boolean {
+        val here = place() ?: return false
+        if (prefs.getString("stationsFor", null) != here) {
+            val url = json("https://api.weather.gov/points/$here")?.optJSONObject("properties")?.optString("observationStations")?.ifEmpty { null } ?: return false
+            val all = json(url)?.optJSONArray("features") ?: return false
+            val near = (0 until all.length()).map { all.getJSONObject(it).getJSONObject("properties") }
+                .filter { (it.optJSONObject("distance")?.optDouble("value") ?: 0.0) < NEAR }.take(3)
+            prefs.edit().putString("stationsFor", here).putString("stations", near.joinToString("\n") { "${it.getString("stationIdentifier")}\t${it.optString("name")}" }).apply()
+        }
+        for (line in prefs.getString("stations", "").orEmpty().lines().filter { it.isNotBlank() }) {
+            val (id, name) = line.split("\t", limit = 2)
+            val found = json("https://api.weather.gov/stations/$id/observations?limit=6") ?: continue
+            if (runCatching { Reading.parse(found, name) }.getOrNull()?.fresh(now) != true) continue
+            prefs.edit().putString("reading", found.toString()).putString("readingPlace", name).apply()
+            return true
+        }
+        return false
     }
 
     private suspend fun fetchAlerts(now: Instant): Boolean {
@@ -218,6 +255,7 @@ class Data(private val context: Context) {
 
     companion object {
         const val TAG = "MyDay"
+        private const val NEAR = 15_000.0
         private const val ESPN = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
         fun tankWords(toE: Int?, toDry: Int?): String? = when {
             toE != null && toE <= 0 -> "on E"

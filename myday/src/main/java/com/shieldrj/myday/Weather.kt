@@ -12,6 +12,30 @@ enum class Sky { CLEAR, PARTLY, CLOUDY, RAIN, STORM, SNOW, FOG, WIND }
 
 data class Hour(val start: Instant, val temp: Int, val sky: Sky, val words: String, val day: Boolean, val rain: Int, val wind: String = "")
 
+/** What a weather station measured, which beats a forecast of the same hour. [words] is blank when it only gave a temperature. */
+data class Reading(val temp: Int, val sky: Sky, val words: String, val day: Boolean, val at: Instant, val place: String) {
+    /** Stations report at least hourly. Older than this, the station has gone quiet. */
+    fun fresh(now: Instant) = now < at.plusSeconds(75 * 60)
+
+    companion object {
+        /** The newest usable reading in a station's list, or null: some stations send blanks for hours. */
+        fun parse(json: JSONObject, place: String): Reading? {
+            val features = json.getJSONArray("features")
+            return (0 until features.length()).map { features.getJSONObject(it).getJSONObject("properties") }.firstNotNullOfOrNull { p ->
+                val t = p.optJSONObject("temperature")?.takeIf { !it.isNull("value") && it.optString("qualityControl") !in setOf("X", "Q") }
+                    ?: return@firstNotNullOfOrNull null
+                val icon = if (p.isNull("icon")) "" else p.optString("icon")
+                val said = if (icon.isEmpty() || p.isNull("textDescription")) "" else p.optString("textDescription")
+                Reading(
+                    temp = Math.round(t.getDouble("value") * 9 / 5 + 32).toInt(),
+                    sky = Weather.sky(icon, said), words = if (said.isBlank()) "" else Weather.plain(said), day = "/night/" !in icon,
+                    at = OffsetDateTime.parse(p.getString("timestamp")).toInstant(), place = place
+                )
+            }
+        }
+    }
+}
+
 /** One line of the week. */
 data class Day(val date: LocalDate, val sky: Sky, val words: String, val high: Int, val low: Int, val rain: Int)
 
@@ -19,6 +43,15 @@ data class Weather(val hours: List<Hour>, val fetched: Instant) {
 
     /** The hour [now] is in, or null when the forecast is too old to cover it. */
     fun at(now: Instant): Hour? = hours.lastOrNull { it.start <= now }?.takeIf { now < it.start.plusSeconds(3600) }
+
+    /** This hour as it really is, when a station says; the forecast's rain chance and wind stay. */
+    fun now(now: Instant, reading: Reading?): Hour? = at(now)?.let { h ->
+        when {
+            reading == null || !reading.fresh(now) -> h
+            reading.words.isBlank() -> h.copy(temp = reading.temp)
+            else -> h.copy(temp = reading.temp, sky = reading.sky, words = reading.words)
+        }
+    }
 
     /** The warmest hour still to come today, or [soFar] if the day has already been warmer. */
     fun high(date: LocalDate, zone: ZoneId, soFar: Int?): Int? =

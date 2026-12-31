@@ -23,16 +23,16 @@ class Poster(context: Context) {
     private val bold: Typeface = context.resources.getFont(R.font.golos_bold)
     private val semi: Typeface = context.resources.getFont(R.font.golos_semibold)
 
-    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265): Bitmap = sheet(m, sky, width) { c, ink ->
+    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265, short: Boolean = false): Bitmap = sheet(m, sky, width, short) { c, ink ->
         plus(c, ink)
         val lines = if (sky == null) listOf("No weather yet", "") else listOf("${sky.temp}° ${sky.words}", range(sky))
-        words(c, m, lines, sky?.alert == true, ink)
+        words(c, m, lines, sky?.alert == true, ink, if (short) SHORT else TALL)
     }
 
     /** The top of the weather screen: the same picture, with the satellite going around the day's 24 hours. */
     fun forecast(top: String, hour: Float, sky: SkyNow, lines: List<String>, width: Int): Bitmap {
         val m = Moment(theme(sky), top, "${sky.temp}°", sky.words, range(sky), HOURS, hour / 3f)
-        return sheet(m, sky, width) { c, ink -> words(c, m, lines, false, ink) }
+        return sheet(m, sky, width, false) { c, ink -> words(c, m, lines, false, ink, TALL) }
     }
 
     /** One small picture of the sky, for the lists on the weather screen. */
@@ -47,31 +47,35 @@ class Poster(context: Context) {
 
     private fun range(sky: SkyNow) = listOfNotNull(sky.high?.let { "High $it°" }, sky.low?.let { "Low $it°" }).joinToString("  ")
 
-    private fun sheet(m: Moment, sky: SkyNow?, width: Int, rest: (Canvas, Int) -> Unit): Bitmap {
+    private fun sheet(m: Moment, sky: SkyNow?, width: Int, short: Boolean, rest: (Canvas, Int) -> Unit): Bitmap {
         val k = width / W
-        val bitmap = Bitmap.createBitmap(width, (H * k).toInt(), Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(width, (height(short) * k).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
         c.scale(k, k)
         val ground = ground(m.theme)
         val ink = if (m.theme == Theme.GAME) BLACK else CREAM
         c.drawColor(ground)
-        c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, H); lineTo(W, H); close() }, fill(0x21000000))
-        orbit(c, m, sky, ground, ink)
+        c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, height(short)); lineTo(W, height(short)); close() }, fill(0x21000000))
+        c.save()
+        if (short) { c.translate(236f - CX * SMALL, 77f - CY * SMALL); c.scale(SMALL, SMALL) }
+        // The stops shrink less than the circle, so that their letters stay readable.
+        orbit(c, m, sky, ground, ink, if (short) 1.25f else 1f)
+        c.restore()
         rest(c, ink)
         return bitmap
     }
 
-    private fun words(c: Canvas, m: Moment, lines: List<String>, alert: Boolean, ink: Int) {
-        text(c, m.top, 18f, 34f, semi, 15f, ink, 250f)
+    private fun words(c: Canvas, m: Moment, lines: List<String>, alert: Boolean, ink: Int, y: FloatArray) {
+        text(c, m.top, 18f, y[0], semi, 15f, ink, 250f)
         val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; color = ink; textSize = 40f }
         while (big.measureText(m.big) > 150f) big.textSize -= 1f
-        c.drawText(m.big, 17f, 81f, big)
-        text(c, m.first, 18f, 104f, semi, 14f, ink, 154f)
-        text(c, m.second, 18f, 122f, semi, 14f, ink, 154f)
-        c.drawRect(18f, 133f, 168f, 136f, fill(ink))
-        val end = text(c, lines[0], 18f, 157f, semi, 14f, ink, if (alert) 132f else 154f)
-        text(c, lines[1], 18f, 176f, semi, 14f, ink, 154f)
-        if (alert) warning(c, end + 14f, 152f)
+        c.drawText(m.big, 17f, y[1], big)
+        text(c, m.first, 18f, y[2], semi, 14f, ink, 154f)
+        text(c, m.second, 18f, y[3], semi, 14f, ink, 154f)
+        c.drawRect(18f, y[4], 168f, y[4] + 3f, fill(ink))
+        val end = text(c, lines[0], 18f, y[5], semi, 14f, ink, if (alert) 132f else 154f)
+        text(c, lines[1], 18f, y[6], semi, 14f, ink, 154f)
+        if (alert) warning(c, end + 14f, y[5] - 5f)
     }
 
     /** A yellow triangle after the weather when the Weather Service has a warning out. */
@@ -92,7 +96,7 @@ class Poster(context: Context) {
         if (dark) c.drawCircle(307f, 29f, 17f, line(BLACK, 1f))
     }
 
-    private fun orbit(c: Canvas, m: Moment, sky: SkyNow?, ground: Int, ink: Int) {
+    private fun orbit(c: Canvas, m: Moment, sky: SkyNow?, ground: Int, ink: Int, big: Float) {
         c.drawCircle(CX, CY, ORBIT, line(ink, 2.5f))
         if (sky != null) weather(c, sky, ground, m.theme)
         val n = m.marks.size
@@ -103,7 +107,7 @@ class Poster(context: Context) {
             val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = bold
                 textAlign = Paint.Align.CENTER
-                textSize = if (mark.length > 2) 7.5f else 11f
+                textSize = (if (mark.length > 2) 7.5f else 11f) * big
                 this.color = color
             }
             c.drawText(mark, x(i), y(i) - (p.ascent() + p.descent()) / 2, p)
@@ -111,16 +115,17 @@ class Poster(context: Context) {
         m.marks.forEachIndexed { i, mark ->
             val f = i.toFloat()
             val done = m.at != null && f <= m.at
-            c.drawCircle(x(f), y(f), 9.5f, fill(if (done) ink else ground))
-            c.drawCircle(x(f), y(f), 9.5f, line(ink, 2f))
+            c.drawCircle(x(f), y(f), 9.5f * big, fill(if (done) ink else ground))
+            c.drawCircle(x(f), y(f), 9.5f * big, line(ink, 2f))
             label(mark, f, if (done) ground else ink)
         }
         val at = m.at ?: return
         c.save()
         c.translate(x(at), y(at))
         c.rotate(Math.toDegrees(angle(at)).toFloat() + 90f)
+        c.scale(big, big)
         // The satellite hides a stop it is over, so it carries that stop's letter.
-        val covered = if (m.football) null else m.marks.indices.firstOrNull { abs(it - at) * 360 / n < 16 }
+        val covered = if (m.football) null else m.marks.indices.firstOrNull { abs(it - at) * 360 / n < 16 * big }
         if (m.football) football(c) else satellite(c, ink, shine = covered == null)
         c.restore()
         if (covered != null) label(m.marks[covered], at, BLACK)
@@ -241,6 +246,13 @@ class Poster(context: Context) {
     companion object {
         const val W = 342f
         const val H = 200f
+        /** The picture's height on a card only three rows tall. */
+        private const val SHORT_H = 152f
+        private const val SMALL = 0.74f
+        /** Where the lines of words sit: date, big, first, second, rule, weather, high and low. */
+        private val TALL = floatArrayOf(34f, 81f, 104f, 122f, 133f, 157f, 176f)
+        private val SHORT = floatArrayOf(25f, 62f, 80f, 96f, 103f, 122f, 139f)
+        fun height(short: Boolean) = if (short) SHORT_H else H
         private val HOURS = listOf("12a", "3", "6", "9", "12p", "3", "6", "9")
 
         fun theme(sky: SkyNow) = if (sky.sky == Sky.RAIN || sky.sky == Sky.STORM) Theme.RAIN else if (sky.day) Theme.RED else Theme.NIGHT
