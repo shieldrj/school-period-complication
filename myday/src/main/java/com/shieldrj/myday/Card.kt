@@ -1,0 +1,181 @@
+package com.shieldrj.myday
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.CalendarContract
+import android.util.Log
+import android.util.TypedValue
+import android.widget.RemoteViews
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+/** The home screen card. */
+class CardProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Card.refresh(context, goAsync(), force = true)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        Card.refresh(context, goAsync(), force = true)
+    override fun onDisabled(context: Context) = Card.disarm(context)
+}
+
+/** The minute tick, and whatever else makes the card out of date. */
+class TickReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) =
+        Card.refresh(context, goAsync(), force = intent.action != Card.TICK)
+}
+
+object Card {
+    const val TICK = "com.shieldrj.myday.TICK"
+    private const val CALENDAR = "com.google.android.calendar"
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private val oneAtATime = Mutex()
+
+    /** What is on the home screen now, so that a tick that changes nothing costs nothing. */
+    private var shown: Any? = null
+
+    fun refresh(context: Context, pending: BroadcastReceiver.PendingResult?, force: Boolean) {
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                oneAtATime.withLock {
+                    val ids = AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, CardProvider::class.java))
+                    if (ids.isEmpty()) return@withLock
+                    val data = Data(app)
+                    // First, so that a failure further on cannot stop the clock.
+                    arm(app, data.game())
+                    if (force) shown = null
+                    draw(app, data, ids)
+                    if (withTimeoutOrNull(8500) { data.fetch(Instant.now()) } == true) draw(app, data, ids)
+                }
+            } catch (e: Exception) {
+                Log.e(Data.TAG, "Refresh failed", e)
+            } finally {
+                pending?.finish()
+            }
+        }
+    }
+
+    /**
+     * The next minute, or half a minute during a game. RTC, not RTC_WAKEUP: with the phone asleep nobody sees
+     * the card, so the alarm waits and fires the moment the phone wakes.
+     */
+    private fun arm(context: Context, game: Game?) {
+        val now = System.currentTimeMillis()
+        val at = if (game?.phase == Phase.LIVE) now + 30_000 else (now / 60_000 + 1) * 60_000 + 200
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (alarms.canScheduleExactAlarms()) alarms.setExact(AlarmManager.RTC, at, tick(context)) else alarms.set(AlarmManager.RTC, at, tick(context))
+    }
+
+    fun disarm(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(tick(context))
+
+    private fun tick(context: Context) = PendingIntent.getBroadcast(
+        context, 0, Intent(TICK).setClass(context, TickReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun draw(context: Context, data: Data, ids: IntArray) {
+        val now = Instant.now()
+        val zone = ZoneId.systemDefault()
+        val weather = data.weather()
+        val hour = weather?.at(now)
+        val events = data.events(now)
+        val moment = Moment.of(now.atZone(zone), events, data.game(), hour)
+        val today = now.atZone(zone).toLocalDate()
+        val sky = hour?.let { SkyNow(it.temp, it.words, it.sky, it.day, weather.high(today, zone, data.highSoFar(today)), weather.low(now, zone)) }
+        val lines = Agenda.lines(events, now, zone)
+        val air = data.air()?.takeIf { it.isFreshEnoughForComplication(now.toEpochMilli()) }
+        val foot = listOf(
+            data.tank()?.let { "Tank $it" } ?: "Tank –",
+            air?.let { "Home air ${it.formattedPm25()} ${it.pm25Level().label.lowercase()}" } ?: "Home air –",
+            weather?.rain(now)?.let { "Rain $it%" } ?: "Rain –"
+        )
+        val calendar = data.may(android.Manifest.permission.READ_CALENDAR)
+        val signature = listOf(moment.copy(at = moment.at?.let { (it * 40).roundToInt() / 40f }), sky, lines, foot, calendar, ids.toList())
+        if (signature == shown) return
+        val poster = Poster(context).draw(moment, sky)
+        val manager = AppWidgetManager.getInstance(context)
+        for (id in ids) manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), poster, moment, sky, lines, foot, calendar))
+        shown = signature
+    }
+
+    private fun views(
+        context: Context, size: Bundle, poster: android.graphics.Bitmap, moment: Moment, sky: SkyNow?,
+        lines: List<Line>, foot: List<String>, calendar: Boolean
+    ): RemoteViews {
+        // One UI lays a card out larger than the space it has and then shrinks it, so everything is sized by the width given.
+        val width = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 100 } ?: 342
+        val k = width / Poster.W
+        val dp = TypedValue.COMPLEX_UNIT_DIP
+        return RemoteViews(context.packageName, R.layout.card).apply {
+            setViewLayoutHeight(R.id.hero, Poster.H * k, dp)
+            setImageViewBitmap(R.id.poster, poster)
+            setContentDescription(
+                R.id.poster,
+                listOfNotNull(moment.top, moment.big, moment.first, moment.second, sky?.let { "${it.temp} degrees, ${it.words}" }).joinToString(". ")
+            )
+            val rows = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
+            val shownLines = if (calendar) lines else listOf(Line("", "Tap the poster to finish setup", "", null))
+            shownLines.forEachIndexed { i, line -> rows.addItem(i.toLong(), row(context, line, k)) }
+            setRemoteAdapter(R.id.list, rows.build())
+            setPendingIntentTemplate(
+                R.id.list,
+                // Mutable so that each row can fill in its own event; the package keeps it from going anywhere else.
+                PendingIntent.getActivity(context, 1, Intent(Intent.ACTION_VIEW).setPackage(CALENDAR), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            )
+            setViewPadding(R.id.list, px(context, 18 * k), px(context, 9 * k), px(context, 18 * k), 0)
+            setViewPadding(R.id.foot, px(context, 18 * k), px(context, 4 * k), px(context, 18 * k), px(context, 13 * k))
+            listOf(R.id.tank, R.id.air, R.id.rain).forEachIndexed { i, view ->
+                setTextViewText(view, foot[i])
+                setTextViewTextSize(view, dp, 13f * k)
+            }
+            val weather = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=weather"))
+            open(context, R.id.tapSky, 2, weather)
+            open(context, R.id.tapSkyWords, 2, weather)
+            open(context, R.id.rain, 2, weather)
+            open(context, R.id.tapAdd, 3, Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).setPackage(CALENDAR))
+            open(context, R.id.tapMain, 4, Intent(context, MainActivity::class.java))
+            Data.CIVIC.firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }?.let {
+                open(context, R.id.tank, 5, it.putExtra("open_screen", "fuel"))
+            }
+        }
+    }
+
+    private fun row(context: Context, line: Line, k: Float) = RemoteViews(context.packageName, R.layout.row).apply {
+        val dp = TypedValue.COMPLEX_UNIT_DIP
+        setTextViewText(R.id.day, line.day)
+        setTextViewText(R.id.title, line.title)
+        setTextViewText(R.id.time, line.time)
+        for (view in listOf(R.id.day, R.id.title, R.id.time)) setTextViewTextSize(view, dp, 14f * k)
+        setViewLayoutWidth(R.id.day, 56 * k, dp)
+        setViewPadding(R.id.row, 0, px(context, (if (line.day.isEmpty()) 1f else 4f) * k), 0, px(context, 1f * k))
+        val open = Intent()
+        if (line.event != null) {
+            open.setData(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, line.event.id))
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, line.event.begin.toEpochMilli())
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, line.event.end.toEpochMilli())
+        } else {
+            open.setData(CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath("${System.currentTimeMillis()}").build())
+        }
+        setOnClickFillInIntent(R.id.row, open)
+    }
+
+    private fun RemoteViews.open(context: Context, view: Int, code: Int, intent: Intent) = setOnClickPendingIntent(
+        view, PendingIntent.getActivity(context, code, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    )
+
+    private fun px(context: Context, dp: Float) = (dp * context.resources.displayMetrics.density).roundToInt()
+}

@@ -1,0 +1,33 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/card"
+    android:clipToOutline="true"
+    android:orientation="vertical">
+
+    <FrameLayout android:id="@+id/hero" android:layout_width="match_parent" android:layout_height="200dp">
+        <ImageView android:id="@+id/poster" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="50" android:orientation="vertical">
+                <FrameLayout android:id="@+id/tapMain" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="65" android:contentDescription="@string/open_setup" />
+                <FrameLayout android:id="@+id/tapSkyWords" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="35" android:contentDescription="@string/open_weather" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="50" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="25" android:gravity="end" android:orientation="horizontal">
+                    <FrameLayout android:id="@+id/tapAdd" android:layout_width="72dp" android:layout_height="match_parent" android:contentDescription="@string/add_event" />
+                </LinearLayout>
+                <FrameLayout android:id="@+id/tapSky" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="75" android:contentDescription="@string/open_weather" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:clipToPadding="true" android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none" />
+
+    <LinearLayout android:id="@+id/foot" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/tank" style="@style/Foot" android:layout_width="wrap_content" />
+        <TextView android:id="@+id/air" style="@style/Foot" android:layout_width="0dp" android:layout_weight="1" android:gravity="center" />
+        <TextView android:id="@+id/rain" style="@style/Foot" android:layout_width="wrap_content" />
+    </LinearLayout>
+</LinearLayout>

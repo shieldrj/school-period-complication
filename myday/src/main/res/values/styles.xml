@@ -1,0 +1,8 @@
+<resources>
+    <style name="Foot">
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">#F6ECD8</item>
+        <item name="android:textFontWeight">600</item>
+    </style>
+</resources>

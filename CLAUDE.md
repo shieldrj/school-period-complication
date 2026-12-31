@@ -42,6 +42,23 @@ Then `adb pair <ip>:<port> <code>`.
 The tests cover the schedule, the day line, the breaks and the air reading, and they pass. **Nothing runs it
 automatically** — this repo has no CI, so they only run in `deploy.ps1` or by hand.
 
+## My Day, the phone card (`myday/`)
+
+A home screen card for Robert's **phone**, not the watch. He chose the "Sputnik" design on 2026-12-30: the
+weather is the picture, and a satellite circles it as the day goes by. Install it with `.\deploy-phone.ps1`.
+
+- It has no bell schedule of its own. `myday/build.gradle.kts` copies `engine/`, `model/` and `airquality/`
+  from the watch app at build time, so a schedule change needs **both** deploy scripts.
+- `Moment.kt` decides what the poster says, in this order: live game, school day, game day, next event, day off.
+  `Agenda.kt` makes the list, `Weather.kt` and `Bengals.kt` read the feeds. None of them touch Android, and
+  `MyDayTest` covers them. `Poster.kt` draws; `Card.kt` puts it on the home screen; `Data.kt` fetches.
+- The poster is a picture because a home screen will not load an app's own fonts.
+- One UI lays a card out larger than its space and shrinks it. Size everything by the width it reports.
+- The minute alarm is `RTC`, not `RTC_WAKEUP`: it must never wake the phone.
+- Weather is from api.weather.gov (no key). The tank comes from the Civic app's `TankProvider`, which answers
+  only apps signed with the same key.
+- **This repo is public.** No screenshot of the real card, no event names, no location in a log.
+
 ## Architecture
 
 - **`engine/ScheduleEngine.kt`** — the schedule tables and the "what period is it" logic. Pure
