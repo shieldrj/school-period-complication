@@ -1,0 +1,225 @@
+package com.shieldrj.myday
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+
+/** What the poster says about the weather. */
+data class SkyNow(val temp: Int, val words: String, val sky: Sky, val day: Boolean, val high: Int?, val low: Int?)
+
+/** Draws the picture at the top of the card. All places are on a 342 x 200 sheet, scaled to fit. */
+class Poster(context: Context) {
+    private val display: Typeface = context.resources.getFont(R.font.russo_one)
+    private val bold: Typeface = context.resources.getFont(R.font.golos_bold)
+    private val semi: Typeface = context.resources.getFont(R.font.golos_semibold)
+
+    fun draw(m: Moment, sky: SkyNow?, width: Int = 1265): Bitmap {
+        val k = width / W
+        val bitmap = Bitmap.createBitmap(width, (H * k).toInt(), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        c.scale(k, k)
+        val ground = when (m.theme) { Theme.RED -> RED; Theme.NIGHT -> NAVY; Theme.RAIN -> TEAL; Theme.GAME -> ORANGE }
+        val ink = if (m.theme == Theme.GAME) BLACK else CREAM
+        c.drawColor(ground)
+        c.drawPath(Path().apply { moveTo(W, 0f); lineTo(150f, H); lineTo(W, H); close() }, fill(0x21000000))
+        orbit(c, m, sky, ground, ink)
+        plus(c, ink)
+        words(c, m, sky, ink)
+        return bitmap
+    }
+
+    private fun words(c: Canvas, m: Moment, sky: SkyNow?, ink: Int) {
+        text(c, m.top, 18f, 34f, semi, 15f, ink, 250f)
+        val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; color = ink; textSize = 40f }
+        while (big.measureText(m.big) > 150f) big.textSize -= 1f
+        c.drawText(m.big, 17f, 81f, big)
+        text(c, m.first, 18f, 104f, semi, 14f, ink, 154f)
+        text(c, m.second, 18f, 122f, semi, 14f, ink, 154f)
+        c.drawRect(18f, 133f, 168f, 136f, fill(ink))
+        if (sky == null) {
+            text(c, "No weather yet", 18f, 157f, semi, 14f, ink, 154f)
+        } else {
+            text(c, "${sky.temp}° ${sky.words}", 18f, 157f, semi, 14f, ink, 154f)
+            val range = listOfNotNull(sky.high?.let { "High $it°" }, sky.low?.let { "Low $it°" }).joinToString("  ")
+            text(c, range, 18f, 176f, semi, 14f, ink, 154f)
+        }
+    }
+
+    private fun plus(c: Canvas, ink: Int) {
+        val dark = ink == BLACK
+        c.drawCircle(307f, 29f, 17f, fill(BLACK))
+        val p = line(CREAM, 2.6f)
+        c.drawLine(300f, 29f, 314f, 29f, p)
+        c.drawLine(307f, 22f, 307f, 36f, p)
+        if (dark) c.drawCircle(307f, 29f, 17f, line(BLACK, 1f))
+    }
+
+    private fun orbit(c: Canvas, m: Moment, sky: SkyNow?, ground: Int, ink: Int) {
+        c.drawCircle(CX, CY, ORBIT, line(ink, 2.5f))
+        if (sky != null) weather(c, sky, ground, m.theme)
+        val n = m.marks.size
+        fun angle(i: Float) = Math.toRadians(-200.0 + i * 360.0 / n)
+        fun x(i: Float) = CX + ORBIT * cos(angle(i)).toFloat()
+        fun y(i: Float) = CY + ORBIT * sin(angle(i)).toFloat()
+        fun label(mark: String, i: Float, color: Int) {
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = bold
+                textAlign = Paint.Align.CENTER
+                textSize = if (mark.length > 2) 7.5f else 11f
+                this.color = color
+            }
+            c.drawText(mark, x(i), y(i) - (p.ascent() + p.descent()) / 2, p)
+        }
+        m.marks.forEachIndexed { i, mark ->
+            val f = i.toFloat()
+            val done = m.at != null && f <= m.at
+            c.drawCircle(x(f), y(f), 9.5f, fill(if (done) ink else ground))
+            c.drawCircle(x(f), y(f), 9.5f, line(ink, 2f))
+            label(mark, f, if (done) ground else ink)
+        }
+        val at = m.at ?: return
+        c.save()
+        c.translate(x(at), y(at))
+        c.rotate(Math.toDegrees(angle(at)).toFloat() + 90f)
+        // The satellite hides a stop it is over, so it carries that stop's letter.
+        val covered = if (m.football) null else m.marks.indices.firstOrNull { abs(it - at) * 360 / n < 16 }
+        if (m.football) football(c) else satellite(c, ink, shine = covered == null)
+        c.restore()
+        if (covered != null) label(m.marks[covered], at, BLACK)
+    }
+
+    private fun satellite(c: Canvas, ink: Int, shine: Boolean) {
+        val whisker = line(ink, 2f)
+        c.drawLine(-5f, -7f, -25f, -19f, whisker)
+        c.drawLine(-8f, -4f, -29f, -11f, whisker)
+        c.drawLine(-5f, 7f, -22f, 16f, whisker)
+        c.drawLine(-8f, 4f, -27f, 8f, whisker)
+        c.drawCircle(0f, 0f, 11.5f, fill(0xFFC9D1D8.toInt()))
+        c.drawPath(Path().apply {
+            addArc(RectF(-11.5f, -11.5f, 11.5f, 11.5f), 0f, 180f)
+            quadTo(0f, 7f, 11.5f, 0f)
+            close()
+        }, fill(0xFF7F8B96.toInt()))
+        if (shine) c.drawCircle(3f, -5f, 3f, fill(0xFFFFFFFF.toInt()))
+        c.drawCircle(0f, 0f, 11.5f, line(BLACK, 2f))
+    }
+
+    private fun football(c: Canvas) {
+        c.drawOval(RectF(-15f, -9.5f, 15f, 9.5f), fill(0xFF8A3D16.toInt()))
+        c.drawOval(RectF(-15f, -9.5f, 15f, 9.5f), line(CREAM, 1.5f))
+        val lace = line(0xFFFFFFFF.toInt(), 1.6f)
+        c.drawLine(-6f, 0f, 6f, 0f, lace)
+        for (x in listOf(-3f, 0f, 3f)) c.drawLine(x, -3f, x, 3f, lace)
+    }
+
+    private fun weather(c: Canvas, w: SkyNow, ground: Int, theme: Theme) {
+        val cloud = when (theme) { Theme.GAME -> BLACK; Theme.NIGHT -> 0xFF8FA3DC.toInt(); else -> CREAM }
+        when (w.sky) {
+            Sky.CLEAR -> if (w.day) sun(c, CX, CY, 1f) else moon(c, ground)
+            Sky.PARTLY -> {
+                if (w.day) sun(c, CX - 9f, CY - 8f, 0.82f) else moon(c, ground)
+                cloud(c, CX - 22f, CY - 2f, 1.15f, cloud)
+            }
+            Sky.CLOUDY -> {
+                cloud(c, CX - 15f, CY - 32f, 1.05f, mix(cloud, ground))
+                cloud(c, CX - 35f, CY - 22f, 1.4f, cloud)
+            }
+            Sky.RAIN -> { drops(c, 4); cloud(c, CX - 31f, CY - 34f, 1.4f, cloud) }
+            Sky.STORM -> {
+                drops(c, 2)
+                cloud(c, CX - 31f, CY - 36f, 1.4f, cloud)
+                c.drawPath(Path().apply {
+                    moveTo(CX + 14f, CY + 2f); lineTo(CX - 2f, CY + 22f); lineTo(CX + 8f, CY + 22f)
+                    lineTo(CX + 1f, CY + 40f); lineTo(CX + 21f, CY + 16f); lineTo(CX + 11f, CY + 16f); close()
+                }, fill(YELLOW))
+            }
+            Sky.SNOW -> {
+                cloud(c, CX - 31f, CY - 36f, 1.4f, cloud)
+                for (i in 0..2) c.drawCircle(CX - 16f + i * 16f, CY + 18f + (i % 2) * 11f, 4f, fill(0xFFFFFFFF.toInt()))
+            }
+            Sky.FOG -> for (i in 0..3) {
+                val s = if (i % 2 == 0) 0f else 8f
+                c.drawLine(CX - 32f + s, CY - 21f + i * 14f, CX + 24f + s, CY - 21f + i * 14f, line(cloud, 5f))
+            }
+            Sky.WIND -> for (i in 0..2) {
+                val y = CY - 16f + i * 15f
+                val end = CX + 12f + (i % 2) * 14f
+                c.drawPath(Path().apply { moveTo(CX - 32f, y); lineTo(end, y); arcTo(RectF(end - 8f, y - 16f, end + 8f, y), 90f, -220f) }, line(cloud, 4.5f))
+            }
+        }
+    }
+
+    private fun sun(c: Canvas, x: Float, y: Float, k: Float) {
+        c.save()
+        c.translate(x, y)
+        c.scale(k, k)
+        val ray = Path().apply { moveTo(-3.5f, -27f); lineTo(0f, -40f); lineTo(3.5f, -27f); close() }
+        repeat(12) { c.drawPath(ray, fill(CREAM)); c.rotate(30f) }
+        c.drawCircle(0f, 0f, 25f, fill(YELLOW))
+        c.drawArc(RectF(-25f, -25f, 25f, 25f), -90f, 180f, true, fill(0xFFF59A23.toInt()))
+        c.restore()
+    }
+
+    private fun moon(c: Canvas, ground: Int) {
+        val whole = Path().apply { addCircle(CX, CY, 30f, Path.Direction.CW) }
+        val bite = Path().apply { addCircle(CX + 13f, CY - 8f, 25f, Path.Direction.CW) }
+        c.drawPath(Path().apply { op(whole, bite, Path.Op.DIFFERENCE) }, fill(CREAM))
+    }
+
+    private fun cloud(c: Canvas, x: Float, y: Float, k: Float, color: Int) {
+        c.save()
+        c.translate(x, y)
+        c.scale(k, k)
+        val p = fill(color)
+        c.drawCircle(9f, 21f, 9f, p)
+        c.drawCircle(21.5f, 13f, 13f, p)
+        c.drawCircle(36f, 19.5f, 10.5f, p)
+        c.drawRect(9f, 15f, 36f, 30f, p)
+        c.restore()
+    }
+
+    private fun drops(c: Canvas, n: Int) {
+        for (i in 0 until n) c.drawLine(CX - 18f + i * 14f, CY + 11f, CX - 28f + i * 14f, CY + 36f, line(0xFFBFE6F2.toInt(), 4f))
+    }
+
+    private fun mix(a: Int, b: Int): Int {
+        fun ch(s: Int) = ((a shr s and 255) + (b shr s and 255)) / 2 shl s
+        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+    }
+
+    private fun text(c: Canvas, s: String, x: Float, y: Float, face: Typeface, size: Float, ink: Int, room: Float) {
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; color = ink }
+        while (p.measureText(s) > room && p.textSize > size - 2f) p.textSize -= 0.5f
+        c.drawText(TextUtils.ellipsize(s, p, room, TextUtils.TruncateAt.END).toString(), x, y, p)
+    }
+
+    private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private fun line(color: Int, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color; strokeWidth = w; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    }
+
+    companion object {
+        const val W = 342f
+        const val H = 200f
+        private const val CX = 250f
+        private const val CY = 121f
+        private const val ORBIT = 66f
+        private const val RED = 0xFFD92B1C.toInt()
+        private const val NAVY = 0xFF1B2A5C.toInt()
+        private const val TEAL = 0xFF2F6D80.toInt()
+        private const val ORANGE = 0xFFE2571B.toInt()
+        private const val YELLOW = 0xFFFFC72C.toInt()
+        private const val CREAM = 0xFFFFF4DF.toInt()
+        private const val BLACK = 0xFF14110F.toInt()
+    }
+}

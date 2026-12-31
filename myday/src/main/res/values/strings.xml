@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">My Day</string>
+    <string name="card_about">Your school day, weather, calendar and the Bengals on one card</string>
+    <string name="add_event">Add an event</string>
+    <string name="open_weather">Open the full forecast</string>
+    <string name="open_setup">Open My Day</string>
+</resources>
