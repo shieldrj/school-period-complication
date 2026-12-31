@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -35,10 +34,8 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * Shows the drive-in over Google's home screen, which keeps running underneath and finds what to watch. The remote still
- * works Google's page: this only follows the highlight, steps it around the ads, and takes the pictures. If that ever fails,
- * the older panel goes over the ad banner instead. One remote button belongs to the receiver. It reads only Google's home
- * screen, and sends nothing it reads anywhere.
+ * Lays the panel over the ad banner while Google's home screen shows it, steps the highlight around the ads,
+ * and gives one remote button to the receiver. It reads only Google's home screen, and sends nothing it reads anywhere.
  */
 class HomeService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
@@ -49,17 +46,6 @@ class HomeService : AccessibilityService() {
     private lateinit var windows2: WindowManager
 
     private lateinit var panel: Panel
-    private var lot: LotView? = null
-    private lateinit var projector: Projector
-    /** False once the drive-in could not be shown. The Home button gives it another try. */
-    private var driving = true
-    private var bill: Bill? = null
-    private var firstRowName = ""
-    private var highlighted: AccessibilityNodeInfo? = null
-    private var onHomePage = true
-    private var onHomeTab = true
-    /** The menu was asked for with the up or back button, so leave the highlight there. */
-    private var menuWanted = false
     private lateinit var said: TextView
     private val covers = mutableListOf<View>()
     private var asleep = false
@@ -96,9 +82,6 @@ class HomeService : AccessibilityService() {
         windows2 = getSystemService(WindowManager::class.java)
         panel = Panel(this).apply { visibility = View.INVISIBLE }
         windows2.addView(panel, place(Box(0, 0, 1920, 1080)))
-        projector = Projector(this, scope, { bill }, ::fresh, { page }, { lot?.play(it) }, { showApps() }) { driving = false; Log.w(TAG, "No pictures of the page. The panel takes over."); lookSoon(0) }
-        lot = runCatching { LotView(this).apply { visibility = View.INVISIBLE } }.onFailure { driving = false; Log.w(TAG, "No drive-in", it) }.getOrNull()
-        lot?.let { windows2.addView(it, place(Box(0, 0, 1920, 1080)).apply { flags = flags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED }) }
         said = TextView(this).apply {
             setTextColor(Color.WHITE)
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 38f)
@@ -122,7 +105,7 @@ class HomeService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screen) }
-        if (::panel.isInitialized) (covers + panel + said + listOfNotNull(lot)).forEach { runCatching { windows2.removeView(it) } }
+        if (::panel.isInitialized) (covers + panel + said).forEach { runCatching { windows2.removeView(it) } }
         scope.cancel()
         super.onDestroy()
     }
@@ -139,11 +122,7 @@ class HomeService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             learn(event.packageName?.toString().orEmpty())
-            if (event.packageName == GOOGLE_HOME) {
-                val page = event.className?.toString().orEmpty()
-                if (page.endsWith("Activity")) onHomePage = page.endsWith("HomeActivity")
-                if (!atHome) opening()
-            }
+            if (event.packageName == GOOGLE_HOME && !atHome) opening()
         }
         lookSoon(if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) 0 else 40)
     }
@@ -152,14 +131,8 @@ class HomeService : AccessibilityService() {
     private fun opening() {
         val now = SystemClock.uptimeMillis()
         openingUntil = now + 1500
-        if (asleep || now - homePressedAt > 2500) return
-        if (driving && lot != null && bill != null) {
-            trustUntil = now + 1500
-            onHomePage = true
-            onHomeTab = true
-            return lotOn(true)
-        }
         val top = lastTop ?: return
+        if (asleep || now - homePressedAt > 2500) return
         trustUntil = now + 900
         show(top.panelBottom, top.holes)
     }
@@ -174,36 +147,8 @@ class HomeService : AccessibilityService() {
         lookAt = at
     }
 
-    /** The window Google's home page is in, or -1. */
-    private var page = -1
-    private var reading = false
-    private var again = false
-
-    /** Reading the page takes the TV longer than a frame, so it is done to one side. */
     private fun looked() {
-        if (reading) { again = true; return }
-        reading = true
-        scope.launch {
-            val found = mutableListOf<AccessibilityNodeInfo>()
-            val nodes = mutableListOf<Node>()
-            val root = if (asleep) null else withContext(Dispatchers.Default) {
-                rootInActiveWindow?.also { if (it.packageName == GOOGLE_HOME) read(it, -1, nodes, found) }
-            }
-            reading = false
-            looked(if (asleep) null else root, nodes, found)
-            if (again) { again = false; lookSoon(0) }
-        }
-    }
-
-    /** The page as it is this moment. Google slides its rows without saying so, and Android then remembers the old places. */
-    private suspend fun fresh(): Bill? = withContext(Dispatchers.Default) {
-        clearCache()
-        val nodes = mutableListOf<Node>()
-        rootInActiveWindow?.takeIf { it.packageName == GOOGLE_HOME }?.let { read(it, -1, nodes, mutableListOf()) }
-        DriveIn.read(nodes)
-    }
-
-    private fun looked(root: AccessibilityNodeInfo?, nodes: List<Node>, found: List<AccessibilityNodeInfo>) {
+        val root = if (asleep) null else rootInActiveWindow
         val home = root?.packageName == GOOGLE_HOME
         if (home != atHome) {
             atHome = home
@@ -212,15 +157,17 @@ class HomeService : AccessibilityService() {
                 eventTypes = if (home) AccessibilityEvent.TYPES_ALL_MASK else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
             }
         }
-        page = if (home) root!!.windowId else -1
         val now = SystemClock.uptimeMillis()
         if (root == null || !home) {
             look = Look(); firstRow = null
             if (!asleep && now < openingUntil) lookSoon(40)
-            if (asleep || now >= trustUntil) { show(null); lotOn(false) }
+            if (asleep || now >= trustUntil) show(null)
             cover(emptyList())
             return
         }
+        val found = mutableListOf<AccessibilityNodeInfo>()
+        val nodes = mutableListOf<Node>()
+        read(root, -1, nodes, found)
         val before = look
         look = HomeScreen.read(nodes)
         // Google slides its rows about without saying so. Look again until nothing has moved, and now and then after.
@@ -228,61 +175,10 @@ class HomeService : AccessibilityService() {
         if (now < openingUntil && look.panelBottom == null) lookSoon(40)
         if (look.panelBottom != null) lookSoon(if (look == before) 2000 else 60)
         firstRow = look.firstRow?.let(found::get)
-        if (driving && lot != null && drive(nodes, found, now)) return
-        lotOn(false)
         // On the banner the panel stays where it is while the highlight is moved off it.
         if (!look.onAd && (look.panelBottom != null || now >= trustUntil)) show(look.panelBottom, look.holes)
         cover(look.cards)
         if (look.onAd || look.onCard) skip()
-    }
-
-    /** Shows the drive-in if this is the home page. False means it is some other page of Google's. */
-    private fun drive(nodes: List<Node>, found: List<AccessibilityNodeInfo>, now: Long): Boolean {
-        DriveIn.tab(nodes)?.let { onHomeTab = it == "Home" }
-        val page = if (onHomePage && onHomeTab) DriveIn.read(nodes) else null
-        if (page == null) {
-            val wait = onHomePage && onHomeTab && now < maxOf(openingUntil, trustUntil)
-            if (wait) lookSoon(40)
-            return wait
-        }
-        trustUntil = 0
-        show(null)
-        cover(emptyList())
-        if (look.onAd || look.onCard) { lotOn(true); skip(HomeScreen.beyond(nodes, down)?.let(found::get)); lookSoon(60); return true }
-        val moved = nodes.indexOfFirst { it.focused }.takeIf { it >= 0 }?.let(found::get)
-        val change = moved != null && moved != highlighted
-        if (moved != null) highlighted = moved
-        if (page.dim) firstRowName = page.shelf?.name.orEmpty()
-        val old = bill
-        bill = page
-        if (change) projector.moved(old, page, lastKey)
-        lotOn(true)
-        lot?.tabs(if (menuWanted) page.menu else emptyList())
-        if (!page.onApps) lot?.say(if (projector.waiting) "" to "" else DriveIn.caption(page, firstRowName))
-        showApps()
-        projector.run(page)
-        // Land on the first suggestion, once the apps have been seen: only the top of the page shows them whole.
-        if (page.dim && old?.dim != true) dimSince = now
-        if (page.dim && !menuWanted && (projector.knows(page) || now - dimSince > 1200)) toSuggestions()
-        lookSoon(if (page != old) 60 else if (page.dim && !menuWanted) 100 else 1000)
-        return true
-    }
-
-    private fun showApps() {
-        val row = bill?.apps ?: return
-        lampFirst = DriveIn.lamps(row.cards.size, row.at, lampFirst)
-        lot?.lamps(row.cards.drop(lampFirst).take(6).map { it.words to projector.icon(it.words) }, if (row.at < 0) -1 else row.at - lampFirst)
-    }
-    private var lampFirst = 0
-    private var dimSince = 0L
-    private var lastKey = 0
-
-    private fun lotOn(on: Boolean) {
-        val v = lot ?: return
-        if (on == (v.visibility == View.VISIBLE)) return
-        v.visibility = if (on) View.VISIBLE else View.INVISIBLE
-        if (!on) projector.stop()
-        keepFresh(on)
     }
 
     private fun read(n: AccessibilityNodeInfo, parent: Int, nodes: MutableList<Node>, found: MutableList<AccessibilityNodeInfo>) {
@@ -297,13 +193,11 @@ class HomeService : AccessibilityService() {
         for (i in 0 until n.childCount) n.getChild(i)?.let { if (it.isVisibleToUser) read(it, at, nodes, found) }
     }
 
-    /** Steps off an ad, straight onto the row [beyond] it when that is on the page. */
-    private fun skip(beyond: AccessibilityNodeInfo? = null) {
+    private fun skip() {
         val now = SystemClock.uptimeMillis()
         if (now - lastSkip < 350) { lookSoon(360); return }
         lastSkip = now
         if (look.onAd && down && toSuggestions()) return
-        if (look.onCard && beyond != null && focus(beyond)) return
         performGlobalAction(if (look.onAd && !down) GLOBAL_ACTION_HOME else if (down) GLOBAL_ACTION_DPAD_DOWN else GLOBAL_ACTION_DPAD_UP)
     }
 
@@ -324,15 +218,10 @@ class HomeService : AccessibilityService() {
         if (on) panel.fit(bottom!!, holes)
         if (on == (panel.visibility == View.VISIBLE)) return
         panel.visibility = if (on) View.VISIBLE else View.INVISIBLE
-        keepFresh(on)
-    }
-
-    private fun keepFresh(on: Boolean) {
         refresh?.cancel()
         if (on) refresh = scope.launch {
             paint()
             launch { sound = denon.sound(); paint() }
-            launch { while (isActive) { delay(12_000); lot?.turnSign() } }
             while (isActive) {
                 if (data.fetch(Instant.now())) paint()
                 delay(20_000)
@@ -346,18 +235,16 @@ class HomeService : AccessibilityService() {
     private suspend fun paint() {
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
-        val old = panel.visibility == View.VISIBLE
-        val (sign, picture) = withContext(Dispatchers.Default) {
+        val (picture, ground) = withContext(Dispatchers.Default) {
             val weather = data.weather()
             val sky = weather?.now(now, data.reading())?.let { data.sky(weather, it, now, zone) }
             val alert = data.alerts(now)?.firstOrNull()?.event
             val (lat, lon) = BuildConfig.PLACE.ifEmpty { "34.05,-118.24" }.split(",").map { it.trim().toDouble() }
             val board = Board.of(now, zone, sky, alert, weather, data.events(now), data.game(), sound)
             val sun = Sun.at(now, lat, lon)
-            Sign.of(now, zone, board, data.game()) to if (old) Scene.draw(board, sun) to Scene.ground(board, sun) else null
+            Scene.draw(board, sun) to Scene.ground(board, sun)
         }
-        lot?.post(sign)
-        picture?.let { (scene, ground) -> panel.paint(scene, ground) }
+        panel.paint(picture, ground)
     }
 
     private fun cover(cards: List<Box>) {
@@ -387,11 +274,8 @@ class HomeService : AccessibilityService() {
             if (mine) ate = 0
             return mine
         }
-        if (code == KeyEvent.KEYCODE_HOME) { homePressedAt = SystemClock.uptimeMillis(); menuWanted = false; driving = lot != null; lookSoon(300) }
-        if (code == KeyEvent.KEYCODE_DPAD_DOWN) { down = true; trustUntil = 0; menuWanted = false }
-        if (code == KeyEvent.KEYCODE_BACK && lot?.visibility == View.VISIBLE) menuWanted = true
-        if (code == KeyEvent.KEYCODE_DPAD_UP && look.onFirstRow) menuWanted = true
-        lastKey = code
+        if (code == KeyEvent.KEYCODE_HOME) homePressedAt = SystemClock.uptimeMillis()
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) { down = true; trustUntil = 0 }
         if (code == KeyEvent.KEYCODE_DPAD_UP) down = false
         val took = when {
             code == prefs.getInt(BUTTON, 0) -> { if (event.repeatCount == 0) switchSound(); true }
@@ -426,7 +310,7 @@ class HomeService : AccessibilityService() {
             Log.i(TAG, "Sound button pressed. Now: ${now?.words}")
             sound = now
             tell(if (now == null) "The Denon is not answering" else "Denon: ${now.words}", 2500)
-            if (panel.visibility == View.VISIBLE || lot?.visibility == View.VISIBLE) paint()
+            if (panel.visibility == View.VISIBLE) paint()
         }
     }
 
@@ -439,15 +323,15 @@ class HomeService : AccessibilityService() {
         main.postDelayed(hush, millis)
     }
 
-    companion object {
-        private const val TAG = "TvHome"
-        private const val BUTTON = "soundButton"
+    private companion object {
+        const val TAG = "TvHome"
+        const val BUTTON = "soundButton"
         const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
-        private const val CRUNCHYROLL = "com.crunchyroll.crunchyroid"
-        private const val STORE = "com.android.vending"
+        const val CRUNCHYROLL = "com.crunchyroll.crunchyroid"
+        const val STORE = "com.android.vending"
 
         /** Buttons that already have a job here, so they can never be learned by accident. */
-        private val ORDINARY: Set<Int> = ((KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) + (KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_POWER) + listOf(
+        val ORDINARY: Set<Int> = ((KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) + (KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_POWER) + listOf(
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_MUTE,
             KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP, KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_TV_INPUT,
             KeyEvent.KEYCODE_VIDEO_APP_1, KeyEvent.KEYCODE_VIDEO_APP_2, KeyEvent.KEYCODE_FEATURED_APP_1, KeyEvent.KEYCODE_BUTTON_8,
