@@ -89,6 +89,8 @@ suggestions stay, because he likes them. Install it with `..\random-projects\goo
   redesigns the page the panel simply does not appear: read the new layout with `uiautomator dump` and fix the tests first.
 - Pressing down from the tabs would land on the ad, which then fills the screen. The service moves the highlight to
   the first suggestion instead, and up from there goes Home.
+- **Do not bring back the drive-in.** A full-screen drive-in replaced this for a few hours on 2026-12-31 (#21, reverted).
+  Robert found it ugly, could not tell where he was when scrolling down, and prefers this panel.
 - The Crunchyroll button switches the Denon between Dolby and stereo. The app learns the button the first time it is
   pressed, by seeing Crunchyroll open. Clearing the app's data makes it learn again.
 - `Agenda`, `Alerts`, `Bengals`, `Data` and `Weather` are My Day's files, copied at build time. A change there needs

@@ -225,6 +225,8 @@ class HomeService : AccessibilityService() {
             while (isActive) {
                 if (data.fetch(Instant.now())) paint()
                 delay(20_000)
+                // The receiver wakes after the TV does, so one question at the start is not enough.
+                if (switching?.isActive != true) sound = denon.sound()
                 paint()
             }
         }
